@@ -687,7 +687,7 @@ public final class UpNextActivity extends Activity {
 
     private void open(Item it) {
         if ("refresh".equals(it.action)) {
-            askForNewSuggestions();
+            askForNewSuggestions(it);
             return;
         }
         if ("get".equals(it.action) || "soon".equals(it.action)) {
@@ -745,15 +745,17 @@ public final class UpNextActivity extends Activity {
         });
     }
 
-    /** "New suggestions" at the end of Worth getting: Harold reruns the recommender (~2 minutes); the
-     *  two-minute refresh while Up Next is on screen brings the new row in. */
-    private void askForNewSuggestions() {
+    /** "New suggestions" at the end of Picked for you / Worth getting: Harold picks a new set for that row
+     *  only (key "pick:refresh:<row>"); the two-minute refresh while Up Next is on screen brings it in. */
+    private void askForNewSuggestions(Item it) {
+        String row = it.key.substring(it.key.lastIndexOf(':') + 1);
         heroReason.setVisibility(View.VISIBLE);
         heroReason.setText("Asking Harold…");
         io.execute(() -> {
             String msg;
             try {
-                JSONObject r = new JSONObject(new String(post(hub + "/api/tv/refresh", "{}"), "UTF-8"));
+                JSONObject r = new JSONObject(new String(post(hub + "/api/tv/refresh",
+                        new JSONObject().put("row", row).toString()), "UTF-8"));
                 msg = r.optString("message", "Asked Harold for new suggestions.");
             } catch (Exception e) {
                 msg = "Couldn't ask — the hub didn't answer.";
