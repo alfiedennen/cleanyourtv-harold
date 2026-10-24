@@ -15,6 +15,7 @@ import android.os.UserManager;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.provider.Settings;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
@@ -159,7 +160,11 @@ public class HomeKeyService extends AccessibilityService {
             }
             return true;
         }
-        if (RemoteKeys.handle(this, event, appKeys.get(event.getKeyCode()),
+        // A game controller's own A/X/Y go to the game, never to an app_keys shortcut: the shortcuts on
+        // KEYCODE_BUTTON_* are virtual buttons for Home Assistant, whose presses arrive from the Android TV
+        // Remote service's virtual-remote (a "gamepad" with no sticks). A real controller has sticks.
+        if (!(KeyEvent.isGamepadButton(event.getKeyCode()) && hasSticks(event))
+                && RemoteKeys.handle(this, event, appKeys.get(event.getKeyCode()),
                 holdAppKeys.get(event.getKeyCode()))) return true;
         if (event.getKeyCode() == KeyEvent.KEYCODE_HOME && !stockHome.isEmpty()) {
             redirectHomeKey(event);
@@ -174,6 +179,11 @@ public class HomeKeyService extends AccessibilityService {
             startActivity(home);
         }
         return true;
+    }
+
+    private static boolean hasSticks(KeyEvent event) {
+        InputDevice device = InputDevice.getDevice(event.getDeviceId());
+        return device != null && device.supportsSource(InputDevice.SOURCE_JOYSTICK);
     }
 
     /** Unbound by Android: the user turned the helper off, so Home doesn't put it back (ServiceRepair). */
