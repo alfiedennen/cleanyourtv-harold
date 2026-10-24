@@ -16,11 +16,13 @@
          or Prime last exited, which is how it tells a cold start (profile picker coming) from switching back. -->
     <uses-permission android:name="android.permission.DUMP"
         tools:ignore="ProtectedPermissions" />
+    <!-- The remote's mic, for Harold (HaroldSession). Granted over ADB: pm grant ... RECORD_AUDIO. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Lets the launcher's package query find the apps a deep link opens. -->
     <queries>
         <package android:name="com.plexapp.android" />
-        <!-- Tonight picks open these apps directly when there's no title link (iPlayer). -->
+        <!-- Picked-for-you cards open these apps directly when there's no title link (iPlayer). -->
         <package android:name="bbc.iplayer.android" />
         <package android:name="com.channel4.ondemand" />
         <package android:name="com.netflix.ninja" />
@@ -91,6 +93,30 @@
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/plex_profile_service" />
+        </service>
+
+        <!-- The TV's default assistant: the remote's mic button opens Harold (HaroldVoiceService). -->
+        <service
+            android:name=".HaroldVoiceService"
+            android:exported="true"
+            android:label="Harold"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/harold_voice_service" />
+        </service>
+        <service
+            android:name=".HaroldSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service
+            android:name=".HaroldRecognitionService"
+            android:exported="true"
+            android:label="Harold">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
         </service>
     </application>
 </manifest>
