@@ -280,7 +280,18 @@ public final class UpNextActivity extends Activity {
             Row row = new Row(r.optString("id"), r.optString("title"));
             JSONArray items = r.optJSONArray("items");
             for (int j = 0; items != null && j < items.length(); j++) {
-                row.items.add(fromHub(items.getJSONObject(j)));
+                Item it = fromHub(items.getJSONObject(j));
+                if (!dismissed(it)) {
+                    row.items.add(it);
+                } else if ("pick".equals(it.source)) {
+                    // Hidden here before the hub kept a record of hidden suggestions (or while it was
+                    // unreachable): tell it now, so the recommender stops offering it.
+                    try {
+                        post(hub + "/api/tv/dismiss", new JSONObject().put("show_key", it.key).put("last_viewed", 0).toString());
+                    } catch (Exception ignored) {
+                        // next load tries again
+                    }
+                }
             }
             rows.add(row);
         }
@@ -566,7 +577,7 @@ public final class UpNextActivity extends Activity {
             }
         });
         card.setOnClickListener(v -> open(it));
-        card.setOnKeyListener(new HoldToHide(it, card, st, sub != null ? sub : ""));
+        if (!"refresh".equals(it.action)) card.setOnKeyListener(new HoldToHide(it, card, st, sub != null ? sub : ""));
         load(it.still, img, ph, 416, 234);
         return card;
     }
@@ -675,6 +686,10 @@ public final class UpNextActivity extends Activity {
     // ── Actions ─────────────────────────────────────────────────────────
 
     private void open(Item it) {
+        if ("refresh".equals(it.action)) {
+            askForNewSuggestions();
+            return;
+        }
         if ("get".equals(it.action) || "soon".equals(it.action)) {
             request(it);
             return;
@@ -710,7 +725,7 @@ public final class UpNextActivity extends Activity {
         }
     }
 
-    /** A Tonight pick we don't have yet (or one not released): ask the hub to fetch it via Radarr/Sonarr. */
+    /** A Worth getting / Coming soon pick: ask the hub to fetch it via Radarr/Sonarr. */
     private void request(Item it) {
         heroReason.setVisibility(View.VISIBLE);
         heroReason.setText("Asking for " + it.title + "…");
@@ -730,6 +745,27 @@ public final class UpNextActivity extends Activity {
         });
     }
 
+    /** "New suggestions" at the end of Worth getting: Harold reruns the recommender (~2 minutes); the
+     *  two-minute refresh while Up Next is on screen brings the new row in. */
+    private void askForNewSuggestions() {
+        heroReason.setVisibility(View.VISIBLE);
+        heroReason.setText("Asking Harold…");
+        io.execute(() -> {
+            String msg;
+            try {
+                JSONObject r = new JSONObject(new String(post(hub + "/api/tv/refresh", "{}"), "UTF-8"));
+                msg = r.optString("message", "Asked Harold for new suggestions.");
+            } catch (Exception e) {
+                msg = "Couldn't ask — the hub didn't answer.";
+            }
+            String m = msg;
+            main.post(() -> {
+                heroReason.setText(m);
+                load();
+            });
+        });
+    }
+
     private void dismiss(Item it, View card) {
         prefs.edit().putLong("dismissed:" + it.key, Math.max(it.lastViewed, 1)).apply();
         ViewGroup line = (ViewGroup) card.getParent();
@@ -737,13 +773,18 @@ public final class UpNextActivity extends Activity {
         line.removeView(card);
         View next = line.getChildAt(Math.min(idx, line.getChildCount() - 1));
         if (next != null) next.requestFocus();
-        status.setText("Hidden: " + it.title + " (until there's something new)");
-        if ("plex".equals(it.source) && it.key.startsWith("plex:")) {
+        boolean plex = "plex".equals(it.source) && it.key.startsWith("plex:");
+        boolean pick = "pick".equals(it.source);
+        status.setText("Hidden: " + it.title + (pick ? " (won't be suggested again)" : " (until there's something new)"));
+        if (plex || pick) {
+            // A suggestion hidden here is never suggested again (the hub tells the recommender), and the
+            // next spare suggestion steps into its place when the row reloads.
             io.execute(() -> {
                 try {
-                    JSONObject body = new JSONObject().put("show_key", it.key.substring(5))
+                    JSONObject body = new JSONObject().put("show_key", plex ? it.key.substring(5) : it.key)
                             .put("rating_key", it.ratingKey).put("last_viewed", it.lastViewed);
                     post(hub + "/api/tv/dismiss", body.toString());
+                    if (pick) main.post(this::load);
                 } catch (Exception ignored) {
                     // the local record still hides it here
                 }
