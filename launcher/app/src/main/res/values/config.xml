@@ -183,7 +183,9 @@
         <item>4020:bbc.iplayer.android</item>
         <!-- Virtual buttons for Harold: HA's androidtv_remote can only deliver BUTTON_A/X/Y on this TV (the
              TvRemote bridge rejects the other gamepad, F-key and PROG keycodes), and these two apps answer no
-             web link, so Harold opens them by "pressing" these. -->
+             web link, so Harold opens them by "pressing" these. A real game controller sends the same codes,
+             so HomeKeyService ignores these entries for any device with sticks (SOURCE_JOYSTICK): a pad's A and
+             X go to the game (Moonlight), HA's presses from the stick-less virtual-remote still open the apps. -->
         <item>KEYCODE_BUTTON_A:bbc.iplayer.android</item>
         <item>KEYCODE_BUTTON_X:com.channel4.ondemand</item>
     </string-array>

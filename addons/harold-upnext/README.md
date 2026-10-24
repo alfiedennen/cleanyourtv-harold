@@ -1,33 +1,55 @@
 # Up Next
 
 What to watch next on the living-room TV, across every app: one screen with a hero area for the focused title and
-up to four rows. It reads the Harold Road hub (a small FastAPI server on the LAN) for the Plex side and for
+a stack of rows. It reads the Harold Road hub (a small FastAPI server on the LAN) for the Plex side and for
 Harold's recommendations, and Android's own Watch Next list for the other apps. For the [Clean Your TV](../../README.md)
 launcher it declares a [module card](../../docs/modules.md) ("Up Next", amber glow); I keep it first in the dock.
+It also makes the remote's mic button talk to Harold (below).
 
 - **Continue watching:** everything part-watched or with a next episode, from Plex and from every other app
   that publishes to Watch Next (Disney+ does; Netflix doesn't publish readable rows). One card per show, the most
   recent first, whatever app it lives in. The label under each card says what OK does: "Resume · 21 min
   left", "Next · S2 E9", "New episode".
-- **Picked for you:** Harold's recommendations, each with a one-line reason (shown in the hero), and where it
-  plays: "On Plex", a service, or **Get it** (fetches it through Radarr/Sonarr via the hub).
+- **Picked for you:** Harold's recommendations we can watch right now, each with a one-line reason (shown in
+  the hero) and where it plays: "On Plex" or a service.
 - **Ready to watch:** arrived in the Plex library in the last month, newest first, nothing already started.
+- **Worth getting:** recommendations that are on neither Plex nor our services; OK fetches one through
+  Radarr/Sonarr via the hub, and the card then says "On its way".
 - **Coming soon:** a new series of a show we follow, or a wanted film that isn't out yet. OK makes sure it's
   fetched on release.
-- **Long-press OK** on a card hides it until that show has something newer.
+- **Left part-way:** started more than six weeks ago and not touched since.
+- **Hold OK** on a card to hide it: it shrinks and fades over two seconds, and letting go earlier keeps it. A
+  Plex card stays hidden until that show has something newer; a suggestion is gone for good (the hub tells the
+  recommender), and a spare suggestion takes its place.
+- **New suggestions,** the last card in Picked for you and Worth getting, asks Harold for a fresh set for that
+  row only. It says "Finding new ones…" for the minute or two that takes.
 - Cards are 16:9 stills (the episode's own frame, or the film's backdrop) with a progress bar; the hero shows the
   backdrop, the title logo, a details line and the synopsis. It refreshes when opened and every two minutes
-  while on screen.
+  while on screen, and comes back to the first card each time you return to it.
 
-## Two helpers in the same app
+## The mic button → Harold
+
+Up Next is the TV's default assistant (`HaroldVoiceService`), so the remote's mic button opens Harold instead
+of Google. `HaroldSession` puts a lower third over whatever's playing — a warm fade up from the bottom, an amber
+HAROLD caption, and a waveform that scrolls with your voice — records until a second of quiet, and sends the
+audio to the hub, which runs it through Home Assistant's "Harold" pipeline (the same one the Atom Echos use)
+from the TV's HA device, so it knows it's the living room. What it heard appears in italic serif, Harold's reply
+in large Instrument Serif, and the reply is spoken at 55% of the TV's volume. Presses within five minutes carry
+on the same conversation. Back closes it. Fonts: Instrument Serif and IBM Plex Sans (OFL, licences in
+`assets/fonts/`). `HaroldRecognitionService` is a stub Android requires; apps' own mic buttons keep Google's
+recogniser. The Harold Road repo's `docs/tv-voice.md` has the whole chain.
+
+## Helpers in the same app
 
 | Service | What it does |
 |---|---|
-| `PlexProfileService` (accessibility) | Answers "Who's watching?" with our profile in Plex (`plex_profile` in `strings.xml`) and the first profile in Disney+, so a card lands straight on the title. The rewritten Plex app (2026.20) asks on every launch, even with one Home user. It only acts in the first seconds after the app comes to the front, so Switch Profile still works. Netflix and Prime draw their pickers with no accessibility tree but focus the first profile, so on a **cold start** (their process ended since we last saw them in front, read from `getHistoricalProcessExitReasons`, which needs `DUMP`) it asks the hub (`POST /api/tv/press-ok`) to press OK through Home Assistant: 12 s after Netflix comes up, 6 s for Prime. The hub only presses while that app is still in front. |
-| `NowPlayingListener` (notification listener) | Reports what's playing in any app (its media session: title, position, duration) to the hub, which records a play after 5 minutes or near the end. That's how Netflix, Disney+, iPlayer and the rest get into the household watch history. Plex is skipped; the hub has its full history already. |
+| `PlexProfileService` (accessibility) | Answers "Who's watching?" with our profile in Plex (`plex_profile` in `strings.xml`) and the first profile in Disney+, so a card lands straight on the title. The rewritten Plex app (2026.20) asks on every launch, even with one Home user. It only acts in the first seconds after the app comes to the front, so Switch Profile still works. Netflix and Prime draw their pickers with no accessibility tree but focus the first profile, so on a **cold start** (their process ended since we last saw them in front, read from `getHistoricalProcessExitReasons`, which needs `DUMP`) it asks the hub (`POST /api/tv/press-ok`) to press OK through Home Assistant: 12 s after Netflix comes up (it also starts its DRM token service, so 6 s was too early), 6 s for Prime. The hub only presses while that app is still in front. |
+| `NowPlayingListener` (notification listener) | Reports what's playing in any app (its media session: title, position, duration) to the hub, which records a play after 5 minutes or near the end. That's how Netflix, Disney+, iPlayer and the rest get into the household watch history, and how Harold answers "who's in this?". It follows only active sessions: Disney+ leaves its session saying "playing" after you stop and marks it inactive instead, so following inactive ones would count time nobody watched. |
+| `OpenActivity` | A relay for links Home Assistant can't send as they are: `haroldroad://open?url=<link>&pkg=<package>&source=<value>` starts the real intent (Netflix needs the extra `source=30`, Channel 4 its package) and gets out of the way. |
+| `HaroldVoiceService` / `HaroldSessionService` / `HaroldRecognitionService` | The mic button (above). |
 
-Android switches both off whenever the app is updated or force-stopped. Opening Up Next switches them back on,
-which needs `WRITE_SECURE_SETTINGS` granted once over ADB.
+Android switches the accessibility service and the notification listener off whenever the app is updated or
+force-stopped. Opening Up Next switches them back on, which needs `WRITE_SECURE_SETTINGS` granted once over ADB.
 
 ## Install
 
@@ -36,11 +58,17 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 adb shell pm grant road.harold.upnext android.permission.READ_TV_LISTINGS
 adb shell pm grant road.harold.upnext android.permission.WRITE_SECURE_SETTINGS
 adb shell pm grant road.harold.upnext android.permission.DUMP
+adb shell pm grant road.harold.upnext android.permission.RECORD_AUDIO
 adb shell cmd appops set road.harold.upnext APP_AUTO_START allow   # TCL: or the services stay off after a reboot
 adb shell appops write-settings
 adb shell cmd notification allow_listener road.harold.upnext/road.harold.upnext.NowPlayingListener
 adb shell settings put secure enabled_accessibility_services "$(adb shell settings get secure enabled_accessibility_services):road.harold.upnext/.PlexProfileService"
+adb shell settings put secure voice_interaction_service road.harold.upnext/.HaroldVoiceService
+adb shell settings put secure assistant road.harold.upnext/.HaroldVoiceService
 ```
+
+The assistant setting survives updates. To give the mic back to Google, put both of the last two back to
+`com.google.android.katniss/.search.serviceapi.KatnissVoiceInteractionService`.
 
 Build with JDK 17 (`gradlew.bat assembleRelease`); `local.properties` needs `sdk.dir` with forward slashes on
 Windows. The hub address is `hub_url` in `strings.xml`.
@@ -49,17 +77,20 @@ Windows. The hub address is `hub_url` in `strings.xml`.
 
 | Permission | Why |
 |---|---|
-| `INTERNET` | The Harold Road hub on the LAN (rows, images, reports) and image URLs from TMDB and the apps. |
+| `INTERNET` | The Harold Road hub on the LAN (rows, images, reports, voice) and image URLs from TMDB and the apps. |
 | `READ_TV_LISTINGS` | Other apps' Watch Next rows ([docs/watch-next.md](../../docs/watch-next.md)). |
-| `WRITE_SECURE_SETTINGS` | Re-enabling its own two services after an update. Granted over ADB only. |
+| `RECORD_AUDIO` | The remote's mic, only while the Harold panel is open. Granted over ADB. |
+| `WRITE_SECURE_SETTINGS` | Re-enabling its own services after an update. Granted over ADB only. |
 | `DUMP` | Reading when Netflix or Prime last exited, to tell a cold start (profile picker) from switching back. Granted over ADB only. |
-| `BIND_ACCESSIBILITY_SERVICE` / `BIND_NOTIFICATION_LISTENER_SERVICE` | Held by the system for the two services above. |
+| `BIND_ACCESSIBILITY_SERVICE` / `BIND_NOTIFICATION_LISTENER_SERVICE` / `BIND_VOICE_INTERACTION` | Held by the system for the services above. |
 
-What leaves the TV goes only to the hub on my LAN: what's playing (app, title, position), dismissals, and
-"Get it" requests. Cleartext is allowed to the hub's address only (`network_security_config.xml`).
+What leaves the TV goes only to the hub on my LAN: what's playing (app, title, position), what you say to Harold
+after pressing the mic, hidden cards, and "Get it" / "New suggestions" requests. Cleartext is allowed to the
+hub's address only (`network_security_config.xml`).
 
 ## Hub endpoints it uses
 
 `GET /api/tv/upnext` (rows), `GET /api/tv/art` (Plex images, resized), `POST /api/tv/dismiss`,
-`POST /api/tv/get`, `POST /api/tv/nowplaying`. They're in the Harold Road repo: `backend/routes/tv.py`,
-`backend/services/tv_upnext.py`, `backend/services/watchlog.py`.
+`POST /api/tv/get`, `POST /api/tv/refresh`, `POST /api/tv/nowplaying`, `POST /api/tv/press-ok`,
+`POST /api/tv/voice` + `GET /api/tv/voice/audio/{id}`. They're in the Harold Road repo: `backend/routes/tv.py`,
+`backend/services/tv_upnext.py`, `backend/services/tv_voice.py`, `backend/services/watchlog.py`.
