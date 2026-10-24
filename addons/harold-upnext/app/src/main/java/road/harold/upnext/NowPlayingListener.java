@@ -83,7 +83,8 @@ public final class NowPlayingListener extends NotificationListenerService
     public void onActiveSessionsChanged(List<MediaController> list) {
         Map<MediaSession.Token, MediaController> now = new HashMap<>();
         if (list != null) for (MediaController c : list) now.put(c.getSessionToken(), c);
-        // Drop sessions that went away.
+        // Drop sessions that went away. Don't keep following them: Disney+ leaves its session saying
+        // "playing" after you stop and marks it inactive instead, so the tick would count time nobody watched.
         for (MediaSession.Token t : new java.util.ArrayList<>(controllers.keySet())) {
             if (!now.containsKey(t)) {
                 MediaController.Callback cb = callbacks.remove(t);

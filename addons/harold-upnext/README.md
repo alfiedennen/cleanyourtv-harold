@@ -9,7 +9,7 @@ launcher it declares a [module card](../../docs/modules.md) ("Up Next", amber gl
   that publishes to Watch Next (Disney+ does; Netflix doesn't publish readable rows). One card per show, the most
   recent first, whatever app it lives in. The label under each card says what OK does: "Resume · 21 min
   left", "Next · S2 E9", "New episode".
-- **Tonight:** Harold's picks for the evening, each with a one-line reason (shown in the hero), and where it
+- **Picked for you:** Harold's recommendations, each with a one-line reason (shown in the hero), and where it
   plays: "On Plex", a service, or **Get it** (fetches it through Radarr/Sonarr via the hub).
 - **Ready to watch:** arrived in the Plex library in the last month, newest first, nothing already started.
 - **Coming soon:** a new series of a show we follow, or a wanted film that isn't out yet. OK makes sure it's
@@ -23,7 +23,7 @@ launcher it declares a [module card](../../docs/modules.md) ("Up Next", amber gl
 
 | Service | What it does |
 |---|---|
-| `PlexProfileService` (accessibility) | Answers "Who's watching?" with our profile in Plex (`plex_profile` in `strings.xml`) and the first profile in Disney+, so a card lands straight on the title. The rewritten Plex app (2026.20) asks on every launch, even with one Home user. It only acts in the first seconds after the app comes to the front, so Switch Profile still works. Netflix draws its UI as video with no accessibility tree, so its picker stays (first profile is pre-selected). |
+| `PlexProfileService` (accessibility) | Answers "Who's watching?" with our profile in Plex (`plex_profile` in `strings.xml`) and the first profile in Disney+, so a card lands straight on the title. The rewritten Plex app (2026.20) asks on every launch, even with one Home user. It only acts in the first seconds after the app comes to the front, so Switch Profile still works. Netflix and Prime draw their pickers with no accessibility tree but focus the first profile, so on a **cold start** (their process ended since we last saw them in front, read from `getHistoricalProcessExitReasons`, which needs `DUMP`) it asks the hub (`POST /api/tv/press-ok`) to press OK through Home Assistant: 12 s after Netflix comes up, 6 s for Prime. The hub only presses while that app is still in front. |
 | `NowPlayingListener` (notification listener) | Reports what's playing in any app (its media session: title, position, duration) to the hub, which records a play after 5 minutes or near the end. That's how Netflix, Disney+, iPlayer and the rest get into the household watch history. Plex is skipped; the hub has its full history already. |
 
 Android switches both off whenever the app is updated or force-stopped. Opening Up Next switches them back on,
@@ -35,6 +35,7 @@ which needs `WRITE_SECURE_SETTINGS` granted once over ADB.
 adb install -r app/build/outputs/apk/release/app-release.apk
 adb shell pm grant road.harold.upnext android.permission.READ_TV_LISTINGS
 adb shell pm grant road.harold.upnext android.permission.WRITE_SECURE_SETTINGS
+adb shell pm grant road.harold.upnext android.permission.DUMP
 adb shell cmd appops set road.harold.upnext APP_AUTO_START allow   # TCL: or the services stay off after a reboot
 adb shell appops write-settings
 adb shell cmd notification allow_listener road.harold.upnext/road.harold.upnext.NowPlayingListener
@@ -51,6 +52,7 @@ Windows. The hub address is `hub_url` in `strings.xml`.
 | `INTERNET` | The Harold Road hub on the LAN (rows, images, reports) and image URLs from TMDB and the apps. |
 | `READ_TV_LISTINGS` | Other apps' Watch Next rows ([docs/watch-next.md](../../docs/watch-next.md)). |
 | `WRITE_SECURE_SETTINGS` | Re-enabling its own two services after an update. Granted over ADB only. |
+| `DUMP` | Reading when Netflix or Prime last exited, to tell a cold start (profile picker) from switching back. Granted over ADB only. |
 | `BIND_ACCESSIBILITY_SERVICE` / `BIND_NOTIFICATION_LISTENER_SERVICE` | Held by the system for the two services above. |
 
 What leaves the TV goes only to the hub on my LAN: what's playing (app, title, position), dismissals, and

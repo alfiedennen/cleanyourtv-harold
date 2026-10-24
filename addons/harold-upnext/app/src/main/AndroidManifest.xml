@@ -12,6 +12,10 @@
     <!-- Granted once over ADB so Up Next can switch PlexProfileService back on after an update. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Granted over ADB (pm grant ... android.permission.DUMP): lets PlexProfileService read when Netflix
+         or Prime last exited, which is how it tells a cold start (profile picker coming) from switching back. -->
+    <uses-permission android:name="android.permission.DUMP"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- Lets the launcher's package query find the apps a deep link opens. -->
     <queries>
@@ -49,6 +53,21 @@
                 <category android:name="com.gathin.tvhome.category.DOCK_CARD" />
             </intent-filter>
             <meta-data android:name="com.gathin.tvhome.card" android:resource="@xml/module_card" />
+        </activity>
+
+        <!-- haroldroad://open?url=…&pkg=…&source=… — a relay for links HA can't send with extras (OpenActivity). -->
+        <activity
+            android:name=".OpenActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="haroldroad" android:host="open" />
+            </intent-filter>
         </activity>
 
         <!-- Logs what plays in any app to the hub's watch history (NowPlayingListener). -->

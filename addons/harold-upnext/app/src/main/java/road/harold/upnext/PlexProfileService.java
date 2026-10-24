@@ -2,8 +2,13 @@ package road.harold.upnext;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import android.content.SharedPreferences;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
@@ -13,14 +18,16 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Answers "Who's watching?" so a card (or Harold) lands straight on the show: our profile in Plex, the first
- * profile in Disney+.
+ * profile in Disney+, Netflix and Prime (those last two via an OK press, see BLIND).
  *
  * The rewritten Plex TV app (2026.20) shows its picker on every launch, even with one Plex Home member, and
- * has no setting to skip it; Disney+ asks on every cold start. The config limits this service to those two
- * apps (Netflix draws its UI on a video surface with no accessibility tree, so it can't be answered here).
+ * has no setting to skip it; Disney+, Netflix and Prime ask on every cold start. The config limits this
+ * service to those four apps.
  * It only acts when an app has just come to the front, so "Switch Profile" from inside the app still shows
  * the picker and stays usable.
  */
@@ -30,8 +37,21 @@ public final class PlexProfileService extends AccessibilityService {
     /** Events only arrive from the two apps, so "just came to the front" = the first event after a quiet spell. */
     private static final long QUIET_MS = 15_000;
     private static final long ARMED_MS = 20_000;
+    /**
+     * Netflix and Prime draw their pickers with no accessibility tree, but both focus the first profile, so
+     * one OK answers them. We can't send a key from here, so the hub presses OK through Home Assistant (and
+     * only if that app is still in front). They only ask on a cold start, and OK anywhere else would open
+     * something, so we press only when the app's process has ended since we last saw it come to the front.
+     * Value: how long after it comes to the front the picker is up (Netflix also starts its DRM token
+     * service on a cold start; at 6 s our OK landed before its picker was drawn).
+     */
+    private static final Map<String, Long> BLIND = Map.of(
+            "com.netflix.ninja", 12_000L, "com.amazon.amazonvideo.livingroom", 6_000L);
     private final Map<String, Long> lastSeen = new HashMap<>();
     private final Map<String, Long> armedUntil = new HashMap<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService net = Executors.newSingleThreadExecutor();
+    private volatile String lastPackage;
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
@@ -39,8 +59,14 @@ public final class PlexProfileService extends AccessibilityService {
         if (cs == null) return;
         String pkg = cs.toString();
         long now = SystemClock.uptimeMillis();
+        lastPackage = pkg;
         Long seen = lastSeen.put(pkg, now);
-        if (seen == null || now - seen > QUIET_MS) armedUntil.put(pkg, now + ARMED_MS);
+        boolean arrived = seen == null || now - seen > QUIET_MS;
+        if (BLIND.containsKey(pkg)) {
+            if (arrived && coldStart(pkg)) pressOkLater(pkg);
+            return;
+        }
+        if (arrived) armedUntil.put(pkg, now + ARMED_MS);
         Long until = armedUntil.get(pkg);
         if (until == null || now > until) return;
 
@@ -56,6 +82,37 @@ public final class PlexProfileService extends AccessibilityService {
         armedUntil.put(pkg, 0L); // once per arrival
         Log.i("PlexProfile", pkg + ": picked " + target.getContentDescription());
         if (!target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) tap(target);
+    }
+
+    /** True if {@code pkg}'s process has ended since it last came to the front (or since the TV booted). */
+    private boolean coldStart(String pkg) {
+        SharedPreferences prefs = getSharedPreferences("arrivals", MODE_PRIVATE);
+        long prev = prefs.getLong(pkg, 0);
+        long wall = System.currentTimeMillis();
+        prefs.edit().putLong(pkg, wall).apply();
+        if (prev < wall - SystemClock.elapsedRealtime()) return true; // first time this boot
+        try {
+            List<ApplicationExitInfo> exits =
+                    getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(pkg, 0, 1);
+            return !exits.isEmpty() && exits.get(0).getTimestamp() > prev;
+        } catch (SecurityException e) {
+            return false; // DUMP not granted: never guess
+        }
+    }
+
+    private void pressOkLater(String pkg) {
+        main.postDelayed(() -> {
+            if (!pkg.equals(lastPackage)) return; // something else came to the front meanwhile
+            Log.i("PlexProfile", pkg + ": cold start, asking the hub to press OK");
+            String body = "{\"package\":\"" + pkg + "\"}";
+            net.execute(() -> {
+                try {
+                    UpNextActivity.post(getString(R.string.hub_url) + "/api/tv/press-ok", body);
+                } catch (Exception ignored) {
+                    // hub down: the picker just waits for the remote
+                }
+            });
+        }, BLIND.get(pkg));
     }
 
     /** The left-most node whose description starts with {@code prefix}: the first profile in the row. */

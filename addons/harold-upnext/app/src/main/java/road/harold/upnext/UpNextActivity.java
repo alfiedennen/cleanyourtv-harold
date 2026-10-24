@@ -144,6 +144,10 @@ public final class UpNextActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Coming back to Up Next starts at the first card, like Google TV and Apple TV; only the
+        // two-minute refresh while it's on screen keeps focus where it was.
+        focusKey = null;
+        rowsScroll.scrollTo(0, 0);
         keepServicesOn();
         main.removeCallbacks(refresh);
         main.post(refresh);
@@ -562,12 +566,72 @@ public final class UpNextActivity extends Activity {
             }
         });
         card.setOnClickListener(v -> open(it));
-        card.setOnLongClickListener(v -> {
-            dismiss(it, card);
-            return true;
-        });
+        card.setOnKeyListener(new HoldToHide(it, card, st, sub != null ? sub : ""));
         load(it.still, img, ph, 416, 234);
         return card;
+    }
+
+    /**
+     * OK on a card: a quick press opens it; holding it shrinks and fades the card over two seconds ("Keep
+     * holding to hide") and hides it at the end. Letting go earlier springs it back — time to change your mind.
+     */
+    private final class HoldToHide implements View.OnKeyListener {
+        private static final long SHOW_AFTER_MS = 350;   // a normal press never starts the animation
+        private static final long HIDE_AFTER_MS = 2000;
+        private final Item it;
+        private final View card;
+        private final TextView label;
+        private final String labelText;
+        private long down;
+        private boolean hidden;
+        private final Runnable shrink;
+        private final Runnable hide;
+
+        HoldToHide(Item it, View card, TextView label, String labelText) {
+            this.it = it;
+            this.card = card;
+            this.label = label;
+            this.labelText = labelText;
+            shrink = () -> {
+                label.setText("Keep holding to hide");
+                card.animate().scaleX(0.6f).scaleY(0.6f).alpha(0.3f).setDuration(HIDE_AFTER_MS - SHOW_AFTER_MS)
+                        .setUpdateListener(a -> {
+                            View r = (View) card.getParent();
+                            if (r != null) r.invalidate();
+                        }).start();
+            };
+            hide = () -> {
+                hidden = true;
+                dismiss(it, card);
+            };
+        }
+
+        @Override
+        public boolean onKey(View v, int keyCode, android.view.KeyEvent e) {
+            if (keyCode != android.view.KeyEvent.KEYCODE_DPAD_CENTER && keyCode != android.view.KeyEvent.KEYCODE_ENTER) {
+                return false;
+            }
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                if (e.getRepeatCount() == 0) {
+                    down = e.getEventTime();
+                    hidden = false;
+                    main.postDelayed(shrink, SHOW_AFTER_MS);
+                    main.postDelayed(hide, HIDE_AFTER_MS);
+                }
+                return true;
+            }
+            if (e.getAction() == android.view.KeyEvent.ACTION_UP) {
+                main.removeCallbacks(shrink);
+                main.removeCallbacks(hide);
+                if (hidden) return true;
+                label.setText(labelText);
+                card.animate().cancel();
+                card.animate().scaleX(1.06f).scaleY(1.06f).alpha(1f).setDuration(160).start();
+                if (e.getEventTime() - down < SHOW_AFTER_MS) open(it);
+                return true;
+            }
+            return true;
+        }
     }
 
     private void showHero() {
@@ -636,6 +700,8 @@ public final class UpNextActivity extends Activity {
                 } else if (it.pkg != null) {
                     i.setPackage(it.pkg);
                 }
+                // Netflix ignores a title link from another app unless it carries source=30 (see OpenActivity).
+                if ("com.netflix.ninja".equals(it.pkg) || it.link.contains("netflix.com/")) i.putExtra("source", "30");
             }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
