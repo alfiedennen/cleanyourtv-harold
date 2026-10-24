@@ -52,6 +52,7 @@ public final class PlexProfileService extends AccessibilityService {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private volatile String lastPackage;
+    private EdifierVolume volume;
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
@@ -169,6 +170,20 @@ public final class PlexProfileService extends AccessibilityService {
         p.moveTo(r.centerX(), r.centerY());
         dispatchGesture(new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(p, 0, 60)).build(), null, null);
+    }
+
+    /** The remote's volume buttons → the Edifiers (EdifierVolume): this service is always running, so it hosts it. */
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        volume = new EdifierVolume(this);
+        volume.start();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (volume != null) volume.stop();
+        super.onDestroy();
     }
 
     @Override

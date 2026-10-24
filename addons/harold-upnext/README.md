@@ -45,8 +45,14 @@ recogniser. The Harold Road repo's `docs/tv-voice.md` has the whole chain.
 |---|---|
 | `PlexProfileService` (accessibility) | Answers "Who's watching?" with our profile in Plex (`plex_profile` in `strings.xml`) and the first profile in Disney+, so a card lands straight on the title. The rewritten Plex app (2026.20) asks on every launch, even with one Home user. It only acts in the first seconds after the app comes to the front, so Switch Profile still works. Netflix and Prime draw their pickers with no accessibility tree but focus the first profile, so on a **cold start** (their process ended since we last saw them in front, read from `getHistoricalProcessExitReasons`, which needs `DUMP`) it asks the hub (`POST /api/tv/press-ok`) to press OK through Home Assistant: 12 s after Netflix comes up (it also starts its DRM token service, so 6 s was too early), 6 s for Prime. The hub only presses while that app is still in front. |
 | `NowPlayingListener` (notification listener) | Reports what's playing in any app (its media session: title, position, duration) to the hub, which records a play after 5 minutes or near the end. That's how Netflix, Disney+, iPlayer and the rest get into the household watch history, and how Harold answers "who's in this?". It follows only active sessions: Disney+ leaves its session saying "playing" after you stop and marks it inactive instead, so following inactive ones would count time nobody watched. |
-| `OpenActivity` | A relay for links Home Assistant can't send as they are: `haroldroad://open?url=<link>&pkg=<package>&source=<value>` starts the real intent (Netflix needs the extra `source=30`, Channel 4 its package) and gets out of the way. |
+| `OpenActivity` | A relay for links Home Assistant can't send as they are: `haroldroad://open?url=<link>&pkg=<package>&source=<value>[&fresh=1]` starts the real intent (Netflix needs the extra `source=30`, Channel 4 its package) and gets out of the way. `fresh=1` starts the app in a new task (below). |
+| `EdifierVolume` (hosted by `PlexProfileService`) | The remote's volume buttons → the Edifier speakers. On optical the TV's volume is fixed and this TCL handles the volume keys before any app or accessibility service sees them, but it still moves the music stream's volume number and announces it (`VOLUME_CHANGED_ACTION`). Up/down → `POST /api/tv/volume` → the hub sends the Edifiers' IR code through HA. After the presses stop it puts the number back in the middle so there's always room either way. |
 | `HaroldVoiceService` / `HaroldSessionService` / `HaroldRecognitionService` | The mic button (above). |
+
+**Plex links open in a fresh task** (`FLAG_ACTIVITY_CLEAR_TASK`). Android keeps Plex's task with the link that
+first opened it, and when Plex's process has been closed it rebuilds the screen from that old link and drops
+the new one: a Phony card (and earlier Mr. Robot) opened the Paris Hilton documentary someone had opened
+days before. Harold's Plex links go through the relay with `fresh=1` for the same reason.
 
 Android switches the accessibility service and the notification listener off whenever the app is updated or
 force-stopped. Opening Up Next switches them back on, which needs `WRITE_SECURE_SETTINGS` granted once over ADB.
@@ -92,5 +98,5 @@ hub's address only (`network_security_config.xml`).
 
 `GET /api/tv/upnext` (rows), `GET /api/tv/art` (Plex images, resized), `POST /api/tv/dismiss`,
 `POST /api/tv/get`, `POST /api/tv/refresh`, `POST /api/tv/nowplaying`, `POST /api/tv/press-ok`,
-`POST /api/tv/voice` + `GET /api/tv/voice/audio/{id}`. They're in the Harold Road repo: `backend/routes/tv.py`,
+`POST /api/tv/voice` + `GET /api/tv/voice/audio/{id}`, `POST /api/tv/volume`. They're in the Harold Road repo: `backend/routes/tv.py`,
 `backend/services/tv_upnext.py`, `backend/services/tv_voice.py`, `backend/services/watchlog.py`.

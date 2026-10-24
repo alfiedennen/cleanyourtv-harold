@@ -6,5 +6,5 @@
     <!-- The Plex Home profile to pick on Plex's launch-time "Who's watching?" screen. -->
     <string name="plex_profile" translatable="false">4lfie</string>
     <string name="plex_profile_label">Up Next: profile picker</string>
-    <string name="plex_profile_description">Picks the house profile when Plex or Disney+ opens on its profile picker. It reads only those two apps.</string>
+    <string name="plex_profile_description">Picks the house profile when Plex, Disney+, Netflix or Prime opens on its profile picker (it reads only those apps), and sends the remote\'s volume buttons to the Edifier speakers.</string>
 </resources>

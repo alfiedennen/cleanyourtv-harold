@@ -712,6 +712,9 @@ public final class UpNextActivity extends Activity {
                 i = new Intent(Intent.ACTION_VIEW, Uri.parse(it.link));
                 if ("plex".equals(it.source) || it.link.startsWith("plex://")) {
                     i.setPackage("com.plexapp.android");
+                    // A fresh task, or Android may rebuild Plex from the link that first opened its task and
+                    // drop this one (see OpenActivity).
+                    i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
                 } else if (it.pkg != null) {
                     i.setPackage(it.pkg);
                 }

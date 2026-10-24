@@ -13,6 +13,10 @@ import android.os.Bundle;
  * intent also carries the extra source=30 (what JustWatch's own TV links add); without it Netflix opens on
  * its home screen. So Harold sends haroldroad://open?url=<link>&pkg=<package>&source=<value> and this
  * activity starts the real intent with the extra, then gets out of the way.
+ *
+ * fresh=1 starts the app in a new task. Plex needs it: Android keeps Plex's task with the link that first
+ * opened it, and when Plex's process has been closed it rebuilds the screen from that old link and drops
+ * the new one — a Phony card opened the Paris Hilton documentary someone had opened days before.
  */
 public final class OpenActivity extends Activity {
     @Override
@@ -27,6 +31,7 @@ public final class OpenActivity extends Activity {
             String source = in.getQueryParameter("source");
             if (source != null) i.putExtra("source", source);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if ("1".equals(in.getQueryParameter("fresh"))) i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
             try {
                 startActivity(i);
             } catch (ActivityNotFoundException | SecurityException ignored) {
