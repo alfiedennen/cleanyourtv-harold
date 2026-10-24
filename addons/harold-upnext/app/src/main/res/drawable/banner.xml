@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TV banner: a play mark over three stacked progress bars, Plex amber on near-black. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#FF141414" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#FFE5A00D" android:pathData="M120,50L120,130L184,90Z" />
+    <path android:fillColor="#FF3A3A3A" android:pathData="M200,62h70v8h-70z M200,86h70v8h-70z M200,110h70v8h-70z" />
+    <path android:fillColor="#FFE5A00D" android:pathData="M200,62h44v8h-44z M200,86h22v8h-22z" />
+</vector>
