@@ -97,6 +97,7 @@ public final class UpNextActivity extends Activity {
     private Item heroItem;
     private String focusKey;          // keeps focus on the same card across refreshes
     private boolean loading;
+    private final Map<String, Integer> rowPos = new java.util.HashMap<>();   // row id → last focused card
     private final Runnable heroUpdate = this::showHero;
     private final Runnable refresh = new Runnable() {
         @Override
@@ -162,6 +163,7 @@ public final class UpNextActivity extends Activity {
         // Coming back to Up Next starts at the first card, like Google TV and Apple TV; only the
         // two-minute refresh while it's on screen keeps focus where it was.
         focusKey = null;
+        rowPos.clear();
         rowsScroll.scrollTo(0, 0);
         keepServicesOn();
         main.removeCallbacks(refresh);
@@ -256,6 +258,17 @@ public final class UpNextActivity extends Activity {
             if (has) rowsScroll.smoothScrollTo(0, 0);
         });
         search.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
+        // Down from the button: back to the first row, on the card you were on there.
+        search.setOnKeyListener((v, keyCode, e) -> {
+            if (keyCode != android.view.KeyEvent.KEYCODE_DPAD_DOWN || rowsBox.getChildCount() == 0) return false;
+            if (e.getAction() != android.view.KeyEvent.ACTION_DOWN) return true;
+            View first = rowsBox.getChildAt(0);
+            ViewGroup line = lineOf(first);
+            if (line == null || line.getChildCount() == 0) return false;
+            Integer want = rowPos.get(first.getTag());
+            line.getChildAt(want != null ? Math.min(want, line.getChildCount() - 1) : 0).requestFocus();
+            return true;
+        });
         FrameLayout.LayoutParams qp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), Gravity.TOP | Gravity.END);
         qp.rightMargin = dp(48);
         qp.topMargin = dp(22);
@@ -268,7 +281,7 @@ public final class UpNextActivity extends Activity {
         root.addView(status, sp);
 
         // Rows: the lower part of the screen, scrolling under the hero.
-        rowsScroll = new ScrollView(this);
+        rowsScroll = new RowsScroll(this);
         rowsScroll.setVerticalScrollBarEnabled(false);
         rowsScroll.setSmoothScrollingEnabled(true);
         rowsBox = new LinearLayout(this);
@@ -280,6 +293,95 @@ public final class UpNextActivity extends Activity {
         rp.topMargin = dp(232);
         root.addView(rowsScroll, rp);
         return root;
+    }
+
+    /**
+     * The rows' vertical scrolling is ours: the focused row's title sits at the top (scrollToRow). A plain
+     * ScrollView also chases focus itself (scroll just enough to show the card, its own Up/Down handling),
+     * and the two fought: quick presses left a row's title cut off, and Android's geometric focus search
+     * skipped a row scrolled out of sight (Up from Ready to watch landed on Search & download). So it never
+     * scrolls by itself, and Up/Down move exactly one row (moveRow).
+     */
+    final class RowsScroll extends ScrollView {
+        RowsScroll(android.content.Context c) {
+            super(c);
+        }
+
+        @Override
+        protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
+            return 0;
+        }
+
+        @Override
+        public boolean executeKeyEvent(android.view.KeyEvent e) {
+            int k = e.getKeyCode();
+            if (k == android.view.KeyEvent.KEYCODE_DPAD_UP || k == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
+                return e.getAction() == android.view.KeyEvent.ACTION_DOWN
+                        && moveRow(k == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
+            }
+            return super.executeKeyEvent(e);
+        }
+    }
+
+    /** A row's cards keep a margin from the screen edge when it scrolls to show one (the grown card was cut off). */
+    final class RowLine extends HorizontalScrollView {
+        RowLine(android.content.Context c) {
+            super(c);
+        }
+
+        @Override
+        protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
+            android.graphics.Rect r = new android.graphics.Rect(rect);
+            r.inset(-dp(48), 0);
+            return super.computeScrollDeltaToGetChildRectOnScreen(r);
+        }
+    }
+
+    /**
+     * Up/Down: the row above or below, on the card last focused in that row (as Google TV does), or its
+     * first. Up from the top row is left to Android, which finds Search & download.
+     */
+    private boolean moveRow(int dir) {
+        View row = getCurrentFocus();
+        while (row != null && row.getParent() != rowsBox) {
+            row = row.getParent() instanceof View ? (View) row.getParent() : null;
+        }
+        if (row == null) return false;
+        int ri = rowsBox.indexOfChild(row) + dir;
+        if (ri < 0) return false;
+        if (ri >= rowsBox.getChildCount()) return true;   // nothing below: stay put
+        View target = rowsBox.getChildAt(ri);
+        ViewGroup line = lineOf(target);
+        if (line == null || line.getChildCount() == 0) return true;
+        Integer want = rowPos.get(target.getTag());
+        int idx = want != null ? Math.min(want, line.getChildCount() - 1) : 0;
+        line.getChildAt(idx).requestFocus();
+        return true;
+    }
+
+    private static ViewGroup lineOf(View rowView) {
+        if (!(rowView instanceof ViewGroup) || ((ViewGroup) rowView).getChildCount() < 2) return null;
+        View hs = ((ViewGroup) rowView).getChildAt(1);
+        return hs instanceof ViewGroup && ((ViewGroup) hs).getChildCount() > 0 ? (ViewGroup) ((ViewGroup) hs).getChildAt(0) : null;
+    }
+
+    /**
+     * Brings a row's title to the top. After a reload (hiding a suggestion, New suggestions, the two-minute
+     * refresh) the rows are new and not laid out yet, so their top is 0: scrolling then sent the page to the
+     * top while focus stayed on the row (Alfie, 7 Nov). Those wait for the layout and jump there directly.
+     */
+    private void scrollToRow(View rowView) {
+        if (rowView.isLaidOut()) {
+            rowsScroll.smoothScrollTo(0, rowView.getTop());
+            return;
+        }
+        rowView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                rowsScroll.scrollTo(0, v.getTop());
+            }
+        });
     }
 
     private GradientDrawable searchPill(boolean focused) {
@@ -498,7 +600,8 @@ public final class UpNextActivity extends Activity {
             TextView t = text(r.title, 17, Color.WHITE, true);
             t.setPadding(dp(48), dp(6), 0, dp(2));
             rowView.addView(t);
-            HorizontalScrollView hs = new HorizontalScrollView(this);
+            rowView.setTag(r.id);
+            HorizontalScrollView hs = new RowLine(this);
             hs.setHorizontalScrollBarEnabled(false);
             hs.setClipToPadding(false);
             LinearLayout line = new LinearLayout(this);
@@ -612,13 +715,25 @@ public final class UpNextActivity extends Activity {
             if (has) {
                 heroItem = it;
                 focusKey = it.key + "|" + rowId;
+                rowPos.put(rowId, row instanceof ViewGroup ? ((ViewGroup) row).indexOfChild(v) : 0);
                 main.removeCallbacks(heroUpdate);
                 main.postDelayed(heroUpdate, 120);
-                rowsScroll.smoothScrollTo(0, rowView.getTop());
+                scrollToRow(rowView);
             }
         });
         card.setOnClickListener(v -> open(it));
-        if (!"refresh".equals(it.action)) card.setOnKeyListener(new HoldToHide(it, card, st, sub != null ? sub : ""));
+        HoldToHide hold = "refresh".equals(it.action) ? null : new HoldToHide(it, card, st, sub != null ? sub : "");
+        card.setOnKeyListener((v, keyCode, e) -> {
+            // The ends of a row stop: Android would otherwise carry on into whichever row has a card further
+            // that way (Right past "New suggestions" landed in Continue watching).
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && v.getParent() instanceof ViewGroup) {
+                ViewGroup line = (ViewGroup) v.getParent();
+                int idx = line.indexOfChild(v);
+                if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && idx == line.getChildCount() - 1) return true;
+                if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT && idx == 0) return true;
+            }
+            return hold != null && hold.onKey(v, keyCode, e);
+        });
         load(it.still, img, ph, 416, 234);
         return card;
     }
@@ -717,7 +832,12 @@ public final class UpNextActivity extends Activity {
             return;
         }
         fetch(bd, 1280, 720, bm -> {
-            if (heroItem != it || bm == null) return;
+            if (heroItem != it) return;
+            if (bm == null) {
+                // No picture for this one: fade the last card's out rather than leave it behind the new title.
+                heroImage.animate().alpha(0f).setDuration(150).start();
+                return;
+            }
             heroImage.setAlpha(0f);
             heroImage.setImageBitmap(bm);
             heroImage.animate().alpha(1f).setDuration(220).start();
@@ -818,7 +938,19 @@ public final class UpNextActivity extends Activity {
         int idx = line.indexOfChild(card);
         line.removeView(card);
         View next = line.getChildAt(Math.min(idx, line.getChildCount() - 1));
-        if (next != null) next.requestFocus();
+        if (next != null) {
+            next.requestFocus();
+        } else {
+            // That was the row's last card: drop the row and carry on in the one below (or above).
+            View rowView = (View) line.getParent().getParent();
+            int ri = rowsBox.indexOfChild(rowView);
+            rowsBox.removeView(rowView);
+            View r = rowsBox.getChildAt(Math.min(ri, rowsBox.getChildCount() - 1));
+            if (r instanceof ViewGroup && ((ViewGroup) r).getChildCount() > 1) {
+                ViewGroup otherLine = (ViewGroup) ((ViewGroup) ((ViewGroup) r).getChildAt(1)).getChildAt(0);
+                if (otherLine.getChildCount() > 0) otherLine.getChildAt(0).requestFocus();
+            }
+        }
         boolean plex = "plex".equals(it.source) && it.key.startsWith("plex:");
         boolean pick = "pick".equals(it.source);
         status.setText("Hidden: " + it.title + (pick ? " (won't be suggested again)" : " (until there's something new)"));
