@@ -40,6 +40,7 @@ public final class NowPlayingListener extends NotificationListenerService
     private final Map<String, Long> lastSent = new HashMap<>();
     private MediaSessionManager sessions;
     private String hub;
+    private android.database.ContentObserver assistantWatch;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -55,6 +56,9 @@ public final class NowPlayingListener extends NotificationListenerService
     @Override
     public void onListenerConnected() {
         hub = getString(R.string.hub_url);
+        // This listener is the add-on's always-running piece, so it also keeps Harold on the mic button.
+        AssistantGuard.keep(this);
+        if (assistantWatch == null) assistantWatch = AssistantGuard.watch(this, main);
         sessions = getSystemService(MediaSessionManager.class);
         ComponentName me = new ComponentName(this, NowPlayingListener.class);
         try {
@@ -70,6 +74,10 @@ public final class NowPlayingListener extends NotificationListenerService
     @Override
     public void onListenerDisconnected() {
         main.removeCallbacks(tick);
+        if (assistantWatch != null) {
+            getContentResolver().unregisterContentObserver(assistantWatch);
+            assistantWatch = null;
+        }
         if (sessions != null) sessions.removeOnActiveSessionsChangedListener(this);
         for (Map.Entry<MediaSession.Token, MediaController> e : controllers.entrySet()) {
             MediaController.Callback cb = callbacks.get(e.getKey());

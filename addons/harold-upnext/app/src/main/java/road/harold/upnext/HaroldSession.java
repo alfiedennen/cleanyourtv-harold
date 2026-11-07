@@ -163,6 +163,9 @@ final class HaroldSession extends VoiceInteractionSession {
     }
 
     private void listenAndAsk() {
+        // The search screen is in front: what's said is a title to look for, not a question for Harold.
+        SearchActivity search = SearchActivity.front();
+        if (search != null) main.post(() -> show("say a film or show", "", ""));
         byte[] pcm;
         try {
             pcm = listen();
@@ -173,6 +176,10 @@ final class HaroldSession extends VoiceInteractionSession {
         if (!active) return;
         if (pcm == null) {
             finish("I didn't catch that.", 2500);
+            return;
+        }
+        if (search != null) {
+            hearForSearch(search, pcm);
             return;
         }
         main.post(this::thinking);
@@ -190,6 +197,28 @@ final class HaroldSession extends VoiceInteractionSession {
                 answer("“" + said + "”", answer.isEmpty() ? "Done." : answer);
                 if (clip != null) play(hub + clip, answer);
                 else hideAfter(answer.isEmpty() ? 1800 : readingTime(answer));
+            });
+        } catch (Exception e) {
+            finish("I can't reach the house just now.", 3000);
+        }
+    }
+
+    /** Speech to text only (the hub's /api/tv/hear), then the search screen looks it up; no reply is spoken. */
+    private void hearForSearch(SearchActivity search, byte[] pcm) {
+        main.post(() -> show("searching", "", ""));
+        try {
+            String hub = getContext().getString(R.string.hub_url);
+            JSONObject r = new JSONObject(new String(postAudio(hub + "/api/tv/hear?rate=" + RATE, pcm), "UTF-8"));
+            if (!active) return;
+            String said = r.optString("heard").trim();
+            if (said.isEmpty()) {
+                finish("I didn't catch that.", 2500);
+                return;
+            }
+            main.post(() -> {
+                search.voiceSearch(said);
+                answer("", "“" + said + "”");
+                hideAfter(900);
             });
         } catch (Exception e) {
             finish("I can't reach the house just now.", 3000);

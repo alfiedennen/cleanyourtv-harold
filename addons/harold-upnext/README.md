@@ -57,6 +57,26 @@ days before. Harold's Plex links go through the relay with `fresh=1` for the sam
 Android switches the accessibility service and the notification listener off whenever the app is updated or
 force-stopped. Opening Up Next switches them back on, which needs `WRITE_SECURE_SETTINGS` granted once over ADB.
 
+## Search and download (2026-11-07)
+
+**Search & download** at the top right of Up Next (Up from the first row) opens `SearchActivity`: the library
+page's search (harold.local/library, the Harold Road repo's `HomeMedia/harold-curator`) for the remote. It is
+voice only, as Alfie asked: press the remote's mic and say a title. While the search screen is in front,
+`HaroldSession` records as usual but sends the audio to the hub's `POST /api/tv/hear` (Home Assistant
+speech-to-text only, nothing goes to Harold) and passes the words to `voiceSearch()`; "play", "search for",
+"find me" and a trailing "please" are dropped.
+
+- A result that isn't in the library shows one row, "Add to Radarr / Sonarr…", so browsing never adds anything.
+- A film: "Let Radarr choose" (`/api/trigger-search`) or a release list from the indexers
+  (`/api/releases/movie/{id}`, about 40 s) → `/api/grab`.
+- A show: seasons → get the missing episodes (`/api/season-search`), a season pack
+  (`/api/releases/season/…`), or one episode (`/api/episode-grab`, which falls back to its release list).
+- Nothing said yet: what's downloading now (`/api/activity`).
+
+It talks to the curator through the hub's nginx (`library_url` in `strings.xml`, `http://192.168.1.12/library`)
+with the web page's defaults: quality profile 7 (Compact HEVC), `/data/Movies` and `/data/TV`. For testing,
+`adb shell am start -n road.harold.upnext/.UpNextActivity --es search "the bear"` opens it with a title.
+
 ## Install
 
 ```bash
@@ -73,7 +93,11 @@ adb shell settings put secure voice_interaction_service road.harold.upnext/.Haro
 adb shell settings put secure assistant road.harold.upnext/.HaroldVoiceService
 ```
 
-The assistant setting survives updates. To give the mic back to Google, put both of the last two back to
+The assistant setting survives our own updates, but not Google's: on 7 Nov 2026 the mic was found opening Google
+again after the Google app updated itself. `AssistantGuard` now puts Harold back in both settings when the TV
+starts, when Up Next opens, and within seconds if anything else writes them (it uses `WRITE_SECURE_SETTINGS`). To
+give the mic back to Google for good, first `adb shell pm revoke road.harold.upnext
+android.permission.WRITE_SECURE_SETTINGS`, then put both of the last two settings back to
 `com.google.android.katniss/.search.serviceapi.KatnissVoiceInteractionService`.
 
 Build with JDK 17 (`gradlew.bat assembleRelease`); `local.properties` needs `sdk.dir` with forward slashes on

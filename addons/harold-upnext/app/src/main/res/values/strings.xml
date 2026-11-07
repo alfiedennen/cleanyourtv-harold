@@ -3,6 +3,8 @@
     <string name="app_name">Up Next</string>
     <!-- The hub that builds the Plex rows (Harold Road repo: backend/routes/tv.py). -->
     <string name="hub_url" translatable="false">http://192.168.1.12:8000</string>
+    <!-- The library curator's API, through the hub's nginx (Harold Road repo: HomeMedia/harold-curator). -->
+    <string name="library_url" translatable="false">http://192.168.1.12/library</string>
     <!-- The Plex Home profile to pick on Plex's launch-time "Who's watching?" screen. -->
     <string name="plex_profile" translatable="false">4lfie</string>
     <string name="plex_profile_label">Up Next: profile picker</string>

@@ -57,6 +57,13 @@
             <meta-data android:name="com.gathin.tvhome.card" android:resource="@xml/module_card" />
         </activity>
 
+        <!-- Search and download (the library page's search, for the remote). Opened from Up Next. -->
+        <activity
+            android:name=".SearchActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustNothing|stateUnspecified" />
+
         <!-- haroldroad://open?url=…&pkg=…&source=… — a relay for links HA can't send with extras (OpenActivity). -->
         <activity
             android:name=".OpenActivity"

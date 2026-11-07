@@ -139,6 +139,21 @@ public final class UpNextActivity extends Activity {
         if (checkSelfPermission(READ_TV_LISTINGS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{READ_TV_LISTINGS}, 1);
         }
+        openSearchFrom(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openSearchFrom(intent);
+    }
+
+    /** am start -n road.harold.upnext/.UpNextActivity --es search "the bear": opens search with that title. */
+    private void openSearchFrom(Intent intent) {
+        String q = intent != null ? intent.getStringExtra("search") : null;
+        if (q != null && !q.trim().isEmpty()) {
+            startActivity(new Intent(this, SearchActivity.class).putExtra("q", q));
+        }
     }
 
     @Override
@@ -228,10 +243,28 @@ public final class UpNextActivity extends Activity {
         heroSummary.setLineSpacing(0, 1.15f);
         heroText.addView(heroSummary);
 
+        // Search and download (SearchActivity): top right, Up from the first row reaches it.
+        TextView search = text("Search & download", 14, Color.WHITE, true);
+        search.setGravity(Gravity.CENTER);
+        search.setFocusable(true);
+        search.setClickable(true);
+        search.setPadding(dp(18), 0, dp(18), 0);
+        search.setBackground(searchPill(false));
+        search.setOnFocusChangeListener((v, has) -> {
+            v.setBackground(searchPill(has));
+            search.setTextColor(has ? Color.BLACK : Color.WHITE);
+            if (has) rowsScroll.smoothScrollTo(0, 0);
+        });
+        search.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
+        FrameLayout.LayoutParams qp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), Gravity.TOP | Gravity.END);
+        qp.rightMargin = dp(48);
+        qp.topMargin = dp(22);
+        root.addView(search, qp);
+
         status = text("", 13, TEXT_DIM, false);
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         sp.rightMargin = dp(48);
-        sp.topMargin = dp(24);
+        sp.topMargin = dp(70);
         root.addView(status, sp);
 
         // Rows: the lower part of the screen, scrolling under the hero.
@@ -247,6 +280,14 @@ public final class UpNextActivity extends Activity {
         rp.topMargin = dp(232);
         root.addView(rowsScroll, rp);
         return root;
+    }
+
+    private GradientDrawable searchPill(boolean focused) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(19));
+        g.setColor(focused ? Color.WHITE : Color.argb(170, 34, 34, 38));
+        g.setStroke(dp(focused ? 0 : 1), Color.rgb(90, 90, 96));
+        return g;
     }
 
     // ── Data ────────────────────────────────────────────────────────────
@@ -812,6 +853,7 @@ public final class UpNextActivity extends Activity {
      */
     private void keepServicesOn() {
         if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) return;
+        AssistantGuard.keep(this);   // the mic button: Google's updates take it back (7 Nov 2026)
         ContentResolver cr = getContentResolver();
         try {
             AccessibilityManager am = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
