@@ -63,6 +63,8 @@
         <!-- Coocaa OS sources for the Inputs menu (coocaa_sources); see CoocaaSources. -->
         <provider android:authorities="com.skyworth.tv.provider" />
         <provider android:authorities="com.skyworth.tv.sdk.provider" />
+        <!-- wallpaper_provider: Up Next's carousel pictures (ProviderWallpapers). -->
+        <provider android:authorities="road.harold.upnext.backdrops" />
     </queries>
 
     <application

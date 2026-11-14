@@ -5,6 +5,9 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.TransitionDrawable;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -29,13 +32,35 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Displays and rotates a theme's local wallpaper images while Home is visible. */
+/**
+ * Displays and rotates a theme's local wallpaper images while Home is visible.
+ *
+ * With config.xml wallpaper_provider set (Harold Road), the pictures come from another app instead
+ * (ProviderWallpapers): played in the provider's order every wallpaper_provider_seconds, cross-fading, undimmed.
+ * The theme's own wallpapers show until the provider has pictures, and again if it has none.
+ */
 final class WallpaperPlayer {
     private final FrameLayout root;
     private final ImageView image;
     private final List<File> files;
-    private final long interval;
-    private final String order;
+    private final List<File> themeFiles;
+    private long interval;
+    private String order;
+    private final long themeInterval;
+    private final String themeOrder;
+    private final int themeDim;
+    private final ProviderWallpapers provider;
+    private final long providerInterval;
+    private boolean providerMode;
+    private final ProviderWallpapers.Listener onPictures = this::setProviderPictures;
+    private final Runnable providerTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!active || closed || !providerMode) return;
+            update();
+            root.postDelayed(this, interval);
+        }
+    };
     private final SharedPreferences preferences;
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
     private final Random random = new Random();
@@ -44,7 +69,7 @@ final class WallpaperPlayer {
     private final Bitmap.Config bitmapConfig;
     private final int height;
     /** wallpaper_dim as an ARGB black, painted into each picture once instead of a full-screen shade view. */
-    private final int dimColor;
+    private int dimColor;
     /** The picture on screen, released once the next one has been drawn. */
     private Bitmap current;
     private boolean active;
@@ -64,11 +89,19 @@ final class WallpaperPlayer {
     WallpaperPlayer(Context context, FrameLayout root, Config config) {
         this.root = root;
         files = new ArrayList<>(config.wallpapers);
-        interval = config.wallpaperRotationMinutes * 60_000L;
+        themeFiles = new ArrayList<>(config.wallpapers);
+        interval = themeInterval = config.wallpaperRotationMinutes * 60_000L;
         bitmapConfig = config.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
         // The dim is painted into the picture (decode), so no full-screen shade layer is drawn on every frame.
-        dimColor = config.wallpaperDim > 0 ? (config.wallpaperDim * 255 / 100) << 24 : 0;
-        order = config.wallpaperOrder;
+        dimColor = themeDim = config.wallpaperDim > 0 ? (config.wallpaperDim * 255 / 100) << 24 : 0;
+        order = themeOrder = config.wallpaperOrder;
+        String authority = config.wallpaperEnabled ? ProviderWallpapers.authority(context) : null;
+        provider = authority != null ? new ProviderWallpapers(context, authority) : null;
+        providerInterval = Math.max(2, context.getResources().getInteger(R.integer.wallpaper_provider_seconds)) * 1000L;
+        if (provider != null) {
+            List<File> cached = provider.cached();
+            if (!cached.isEmpty()) enterProviderMode(cached);
+        }
         preferences = context.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE);
         moods = config.wallpaperMoods;
         latitude = moods.isEmpty() ? "" : context.getString(R.string.latitude);
@@ -129,10 +162,59 @@ final class WallpaperPlayer {
     void start() {
         active = true;
         update();
+        if (provider != null) {
+            provider.watch(onPictures);
+            provider.sync(onPictures);
+            if (providerMode) {
+                root.removeCallbacks(providerTick);
+                root.postDelayed(providerTick, interval);
+            }
+        }
     }
 
     void stop() {
         active = false;
+        root.removeCallbacks(providerTick);
+        if (provider != null) provider.unwatch();
+    }
+
+    /** The provider's pictures for now: play them (or go back to the theme's when it has none). */
+    private void setProviderPictures(List<File> pictures) {
+        if (closed) return;
+        if (pictures.isEmpty()) {
+            if (!providerMode) return;
+            providerMode = false;
+            files.clear();
+            files.addAll(themeFiles);
+            interval = themeInterval;
+            order = themeOrder;
+            dimColor = themeDim;
+            root.removeCallbacks(providerTick);
+        } else {
+            boolean was = providerMode;
+            if (was && collectionKey(pictures).equals(collectionKey(files))) return;   // same set: keep playing
+            enterProviderMode(pictures);
+            if (image.getParent() == null) {
+                root.addView(image, 0, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                root.setBackground(null);
+            }
+            if (!was && active) {
+                root.removeCallbacks(providerTick);
+                root.postDelayed(providerTick, interval);
+            }
+        }
+        displayed = "";   // show the new set's picture now rather than waiting for the next change
+        update();
+    }
+
+    private void enterProviderMode(List<File> pictures) {
+        providerMode = true;
+        files.clear();
+        files.addAll(pictures);
+        interval = providerInterval;
+        order = WallpaperRotation.ORDER_SEQUENTIAL;
+        dimColor = 0;   // the pictures come shaded where Home draws over them
     }
 
     /** The pictures the rotation picks from now: wallpaper_moods' group for the time of day, or the whole collection. */
@@ -149,6 +231,8 @@ final class WallpaperPlayer {
     void close() {
         active = false;
         closed = true;
+        root.removeCallbacks(providerTick);
+        if (provider != null) provider.close();
         decoder.shutdownNow();
     }
 
@@ -159,7 +243,9 @@ final class WallpaperPlayer {
         List<File> playable = playable();
         File selected = WallpaperRotation.find(playable, previous);
         long changed = preferences.getLong("changed", 0);
-        if (selected == null || WallpaperRotation.due(changed, System.currentTimeMillis(), interval)) {
+        // The carousel's tick lands a moment before a full interval has passed since the last picture was drawn.
+        long need = providerMode ? interval - 500 : interval;
+        if (selected == null || WallpaperRotation.due(changed, System.currentTimeMillis(), need)) {
             selected = WallpaperRotation.pick(playable, previous, order, random);
         }
         if (selected == null || selected.getName().equals(displayed)) return;
@@ -250,6 +336,20 @@ final class WallpaperPlayer {
     private void show(Bitmap bitmap) {
         Bitmap old = current;
         current = bitmap;
+        if (providerMode && old != null && old != bitmap && !old.isRecycled()) {
+            // The carousel cross-fades. Once it's done the plain picture replaces the transition, which still
+            // draws the old bitmap (at alpha 0), and only then is the old one released.
+            TransitionDrawable fade = new TransitionDrawable(new Drawable[]{
+                    new BitmapDrawable(root.getResources(), old), new BitmapDrawable(root.getResources(), bitmap)});
+            fade.setCrossFadeEnabled(true);
+            image.setImageDrawable(fade);
+            fade.startTransition(700);
+            image.postDelayed(() -> {
+                if (current == bitmap) image.setImageBitmap(bitmap);
+                old.recycle();
+            }, 900);
+            return;
+        }
         image.setImageBitmap(bitmap);
         if (old != null && old != bitmap) image.postDelayed(old::recycle, 500);
     }
