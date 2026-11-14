@@ -1,11 +1,14 @@
 package road.harold.upnext;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -57,6 +60,12 @@ import java.util.concurrent.Executors;
  * /api/episode-grab, /api/season-search, /api/trigger-search), reached through the hub's nginx, so it
  * behaves exactly like the web page: Compact HEVC profile (id 7), /data/Movies and /data/TV.
  * With nothing typed it shows what's downloading now. Back steps out one level at a time.
+ *
+ * Streaming (2026-11-14): once the results are in, the hub (POST /api/tv/where, backend/services/where.py)
+ * says which of the house's services streams each one (JustWatch, TMDB as a fallback), and gives a Plex link
+ * for what's in the library. A card shows the service, the detail line says "Streaming on …", and a film or
+ * show opens with "Watch now" rows ("Play on Plex" first) that open the app on the title's page, the way Up
+ * Next opens a Picked-for-you card.
  */
 public final class SearchActivity extends Activity {
     private static final int ACCENT = Color.rgb(229, 160, 13);
@@ -82,6 +91,8 @@ public final class SearchActivity extends Activity {
     private int screenSeq;           // bumps on every screen change; late answers for an old screen are dropped
     private int searchSeq;
     private String lib;
+    private String hub;
+    private Result screenFor;        // the film/show whose top screen is showing (to add Watch now late)
 
     private static volatile SearchActivity front;
     private TextView field;          // shows what was said
@@ -111,9 +122,33 @@ public final class SearchActivity extends Activity {
         double rating;
         String genre;
         boolean hasFile;
+        List<Stream> streams;        // null until the hub has answered (or couldn't check this one)
+        TextView chipView;
 
         String key() {
             return type + ":" + (tmdbId != 0 ? tmdbId : tvdbId) + ":" + title;
+        }
+
+        String whereKey() {
+            return tmdbId != 0 ? ("tv".equals(type) ? "tv:" : "movie:") + tmdbId : null;
+        }
+    }
+
+    /** One of our services that streams a title. url null: open the app itself (iPlayer has no title links). */
+    static final class Stream {
+        final String app, name, pkg, url, note;
+
+        Stream(String app, String name, String pkg, String url, String note) {
+            this.app = app;
+            this.name = name;
+            this.pkg = pkg;
+            this.url = url;
+            this.note = note;
+        }
+
+        /** Our own copy in Plex, as opposed to a streaming service. */
+        boolean plex() {
+            return "plex".equals(app);
         }
     }
 
@@ -123,6 +158,7 @@ public final class SearchActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         lib = getString(R.string.library_url);
+        hub = getString(R.string.hub_url);
         setContentView(buildLayout());
         current = resultsScreen;
         showResults();
@@ -358,6 +394,42 @@ public final class SearchActivity extends Activity {
                         : found.isEmpty() ? "Nothing found for “" + q + "”" + what + ". Try saying it again."
                         : found.size() + " found" + what);
                 if (current == resultsScreen) showResults();
+                if (error == null && !found.isEmpty()) findStreams(seq, q, found);
+            });
+        });
+    }
+
+    /** Asks the hub which of our services streams each result; fills them in as the answer arrives. */
+    private void findStreams(int seq, String q, List<Result> found) {
+        JSONArray keys = new JSONArray();
+        for (Result r : found) if (r.whereKey() != null) keys.put(r.whereKey());
+        if (keys.length() == 0) return;
+        io.execute(() -> {
+            JSONObject where;
+            try {
+                String body = new JSONObject().put("q", q).put("keys", keys).toString();
+                where = new JSONObject(http("POST", hub + "/api/tv/where", body, 25_000)).optJSONObject("where");
+            } catch (Exception e) {
+                return;   // no streaming info: the screen just doesn't mention it
+            }
+            if (where == null) return;
+            JSONObject w = where;
+            main.post(() -> {
+                if (seq != searchSeq) return;
+                for (Result r : found) {
+                    JSONArray a = r.whereKey() != null ? w.optJSONArray(r.whereKey()) : null;
+                    if (a == null) continue;
+                    List<Stream> s = new ArrayList<>();
+                    for (int i = 0; i < a.length(); i++) {
+                        JSONObject o = a.optJSONObject(i);
+                        if (o != null) s.add(new Stream(o.optString("app"), o.optString("name"), str(o, "package"), str(o, "url"), str(o, "note")));
+                    }
+                    r.streams = s;
+                    styleChip(r);
+                    if (selected == r && current == resultsScreen) setDetail(r);
+                    // Its film/show screen is already open (OK pressed before the answer came): add Watch now.
+                    if (screenFor == r && stack.size() == 1 && !s.isEmpty()) current.run();
+                }
             });
         });
     }
@@ -451,18 +523,13 @@ public final class SearchActivity extends Activity {
         ImageView img = new ImageView(this);
         img.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        String chip = chip(r);
-        if (chip != null) {
-            TextView c = text(chip, 11, Color.WHITE, true);
-            GradientDrawable cb = new GradientDrawable();
-            cb.setCornerRadius(dp(4));
-            cb.setColor("complete".equals(r.state) ? Color.argb(220, 40, 110, 50) : Color.argb(200, 0, 0, 0));
-            c.setBackground(cb);
-            c.setPadding(dp(6), dp(2), dp(6), dp(2));
-            FrameLayout.LayoutParams chp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-            chp.setMargins(dp(6), dp(6), 0, 0);
-            art.addView(c, chp);
-        }
+        TextView c = text("", 11, Color.WHITE, true);
+        c.setPadding(dp(6), dp(2), dp(6), dp(2));
+        FrameLayout.LayoutParams chp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        chp.setMargins(dp(6), dp(6), dp(6), 0);
+        art.addView(c, chp);
+        r.chipView = c;
+        styleChip(r);
         GradientDrawable ring = new GradientDrawable();
         ring.setCornerRadius(dp(8));
         ring.setStroke(dp(3), Color.WHITE);
@@ -519,6 +586,38 @@ public final class SearchActivity extends Activity {
         }
     }
 
+    /** The card's corner label: the library state if it's ours, else the first service that streams it. */
+    private void styleChip(Result r) {
+        TextView c = r.chipView;
+        if (c == null) return;
+        String inLib = chip(r);
+        String s = null;
+        List<Stream> on = services(r);
+        if (inLib == null && !on.isEmpty()) s = on.get(0).name + (on.size() > 1 ? " +" + (on.size() - 1) : "");
+        String label = inLib != null ? inLib : s;
+        c.setVisibility(label != null ? View.VISIBLE : View.GONE);
+        if (label == null) return;
+        c.setText(label);
+        GradientDrawable cb = new GradientDrawable();
+        cb.setCornerRadius(dp(4));
+        cb.setColor("complete".equals(r.state) ? Color.argb(220, 40, 110, 50)
+                : inLib == null ? Color.argb(225, 30, 80, 150) : Color.argb(200, 0, 0, 0));
+        c.setBackground(cb);
+    }
+
+    /** The streaming services that have it (Plex, our own copy, is the library badge's business). */
+    private static List<Stream> services(Result r) {
+        List<Stream> on = new ArrayList<>();
+        for (int i = 0; r.streams != null && i < r.streams.size(); i++) if (!r.streams.get(i).plex()) on.add(r.streams.get(i));
+        return on;
+    }
+
+    private static String streamNames(Result r) {
+        List<String> n = new ArrayList<>();
+        for (Stream s : services(r)) n.add(s.name);
+        return TextUtils.join(", ", n);
+    }
+
     private void setDetail(Result r) {
         if (r == null) {
             dTitle.setText("");
@@ -535,7 +634,12 @@ public final class SearchActivity extends Activity {
         if (r.genre != null) meta.add(r.genre);
         if (r.rating > 0) meta.add(String.format(Locale.UK, "★ %.1f", r.rating));
         dMeta.setText(TextUtils.join("  ·  ", meta));
-        dBadge.setText(badge(r));
+        String b = badge(r);
+        if (r.streams != null) {
+            if (!services(r).isEmpty()) b += "  ·  Streaming on " + streamNames(r);
+            else if (r.streams.isEmpty()) b += "  ·  Not on your services";   // (ours in Plex: the badge says so)
+        }
+        dBadge.setText(b);
         dSummary.setText(r.overview != null ? r.overview : "");
     }
 
@@ -586,23 +690,74 @@ public final class SearchActivity extends Activity {
     // ── A film ──────────────────────────────────────────────────────────
 
     private void movieScreen(Result r) {
+        screenFor = r;
         setDetail(r);
         content.removeAllViews();
+        boolean streams = r.streams != null && !r.streams.isEmpty();
         if (r.radarrId == null) {
             // Nothing is added until it's asked for: browsing a result never touches Radarr.
-            LinearLayout list = newList("Not in the library yet");
-            actionRow(list, "Add to Radarr and find releases", "Then let Radarr choose, or pick a release yourself",
-                    (row, sub) -> addToLibrary(r, sub, () -> movieScreen(r))).requestFocus();
+            LinearLayout list = newList(streams ? "Watch now" : "Not in the library yet");
+            View watch = watchRows(list, r);
+            if (watch != null) subHeading(list, "Not in the library yet");
+            View add = actionRow(list, "Add to Radarr and find releases", "Then let Radarr choose, or pick a release yourself",
+                    (row, sub) -> addToLibrary(r, sub, () -> movieScreen(r)));
+            (watch != null ? watch : add).requestFocus();
             return;
         }
-        LinearLayout list = newList("Get it");
+        LinearLayout list = newList(streams ? "Watch now" : "Get it");
+        View watch = watchRows(list, r);
+        if (watch != null) subHeading(list, "Get it");
         int id = r.radarrId;
         View auto = actionRow(list, "Let Radarr choose", "Searches the indexers and takes the best release for the profile",
                 (row, sub) -> call(sub, "Asking Radarr…", "POST", "/api/trigger-search",
                         json("type", "movie", "id", id), 60_000, "Radarr is searching — it'll arrive in Plex when it's done."));
-        auto.requestFocus();
+        (watch != null ? watch : auto).requestFocus();
         releases(list, "movie:" + id, "/api/releases/movie/" + id, rel -> json("kind", "movie", "guid", rel.optString("guid"),
                 "indexerId", rel.optInt("indexerId"), "movieId", id));
+    }
+
+    /** "Watch on Netflix" etc., one per service that streams it. Returns the first row (to focus), or null. */
+    private View watchRows(LinearLayout list, Result r) {
+        if (r.streams == null || r.streams.isEmpty()) return null;
+        View first = null;
+        for (Stream s : r.streams) {
+            String what = s.plex() ? "Play on Plex" : "Watch on " + s.name;
+            String how = s.plex() ? (s.note != null ? "Opens Plex on " + s.note + ", where you are in " + r.title : "Opens Plex on " + r.title)
+                    : s.url != null ? "Opens " + s.name + " on " + r.title : "Opens " + s.name + " — search for it there";
+            View row = actionRow(list, what, how, (v, sub) -> openStream(s, sub));
+            if (first == null) first = row;
+        }
+        return first;
+    }
+
+    /** Opens the app on the title's page, the way Up Next opens a Picked-for-you card. */
+    private void openStream(Stream s, TextView sub) {
+        try {
+            Intent i;
+            if (s.url == null) {
+                i = s.pkg != null ? getPackageManager().getLeanbackLaunchIntentForPackage(s.pkg) : null;
+                if (i == null && s.pkg != null) i = getPackageManager().getLaunchIntentForPackage(s.pkg);
+                if (i == null) throw new ActivityNotFoundException();
+            } else {
+                i = new Intent(Intent.ACTION_VIEW, Uri.parse(s.url));
+                if (s.pkg != null) i.setPackage(s.pkg);
+                // Netflix ignores a title link from another app unless it carries source=30 (see OpenActivity).
+                if ("com.netflix.ninja".equals(s.pkg)) i.putExtra("source", "30");
+                // Plex in a fresh task, or Android may rebuild it from the link that first opened its task.
+                if (s.plex()) i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            sub.setText("Couldn't open " + s.name + " on this TV");
+            sub.setTextColor(BAD);
+        }
+    }
+
+    private void subHeading(LinearLayout list, String s) {
+        TextView h = text(s, 17, Color.WHITE, true);
+        h.setPadding(dp(2), dp(18), 0, dp(10));
+        list.addView(h);
     }
 
     /** Adds a film to Radarr or a show to Sonarr (the web page's "Add to library": Compact HEVC, no search). */
@@ -642,15 +797,25 @@ public final class SearchActivity extends Activity {
     // ── A show ──────────────────────────────────────────────────────────
 
     private void showScreen(Result r) {
+        screenFor = r;
         setDetail(r);
         content.removeAllViews();
+        boolean streams = r.streams != null && !r.streams.isEmpty();
         if (r.sonarrId == null) {
-            LinearLayout list = newList("Not in the library yet");
-            actionRow(list, "Add to Sonarr and show the seasons", "Nothing downloads until you choose a season or episode",
-                    (row, sub) -> addToLibrary(r, sub, () -> showScreen(r))).requestFocus();
+            LinearLayout list = newList(streams ? "Watch now" : "Not in the library yet");
+            View watch = watchRows(list, r);
+            if (watch != null) subHeading(list, "Not in the library yet");
+            View add = actionRow(list, "Add to Sonarr and show the seasons", "Nothing downloads until you choose a season or episode",
+                    (row, sub) -> addToLibrary(r, sub, () -> showScreen(r)));
+            (watch != null ? watch : add).requestFocus();
             return;
         }
-        LinearLayout list = newList("Seasons");
+        LinearLayout list = newList(streams ? "Watch now" : "Seasons");
+        View watch = watchRows(list, r);
+        if (watch != null) {
+            subHeading(list, "Seasons");
+            watch.requestFocus();
+        }
         int seq = screenSeq;
         int sid = r.sonarrId;
         View wait = infoRow(list, "Loading the episodes…", null);
@@ -694,7 +859,8 @@ public final class SearchActivity extends Activity {
                                 });
                         if (focus == null || n == selectedSeason) focus = row;
                     }
-                    focus.requestFocus();
+                    // Watch now keeps focus, unless we're coming Back from a season.
+                    if (watch == null || selectedSeason >= 0) focus.requestFocus();
                 });
             } catch (Exception e) {
                 main.post(() -> {

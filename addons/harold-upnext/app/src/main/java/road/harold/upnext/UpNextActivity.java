@@ -397,6 +397,8 @@ public final class UpNextActivity extends Activity {
     private void load() {
         if (loading) return;
         loading = true;
+        // The home screen's carousel follows these rows (Backdrops); picks may have changed since it was drawn.
+        Backdrops.refreshIfOlder(this, 2 * 60_000L);
         io.execute(() -> {
             List<Row> rows = new ArrayList<>();
             String err = null;
@@ -977,52 +979,9 @@ public final class UpNextActivity extends Activity {
 
     // ── Background services ────────────────────────────────────────────
 
-    /**
-     * Android drops our accessibility service (the profile-picker helper) whenever this app is updated or
-     * force-stopped, and the notification listener (NowPlayingListener) the same way. Put them back each
-     * time Up Next opens; needs a one-off pm grant road.harold.upnext android.permission.WRITE_SECURE_SETTINGS,
-     * otherwise this does nothing.
-     */
+    /** The accessibility service (volume, profile picker), the now-playing listener, Harold on the mic. */
     private void keepServicesOn() {
-        if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) return;
-        AssistantGuard.keep(this);   // the mic button: Google's updates take it back (7 Nov 2026)
-        ContentResolver cr = getContentResolver();
-        try {
-            AccessibilityManager am = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
-            boolean running = false;
-            for (AccessibilityServiceInfo s : am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
-                if (s.getId().startsWith(getPackageName() + "/")) running = true;
-            }
-            if (!running) {
-                String me = getPackageName() + "/.PlexProfileService";
-                String others = without(Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES));
-                // After an update the entry can still be listed while nothing is bound; writing the list without
-                // it and then with it makes Android bind the service again.
-                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others);
-                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others.isEmpty() ? me : others + ":" + me);
-                Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1);
-            }
-            String listener = getPackageName() + "/" + NowPlayingListener.class.getName();
-            String listeners = Settings.Secure.getString(cr, "enabled_notification_listeners");
-            if (listeners == null || !listeners.contains(listener)) {
-                String l = listeners == null || listeners.isEmpty() || "null".equals(listeners) ? listener : listeners + ":" + listener;
-                Settings.Secure.putString(cr, "enabled_notification_listeners", l);
-            }
-        } catch (SecurityException ignored) {
-            // grant revoked: Plex shows its picker again and the logger stays off
-        }
-    }
-
-    private String without(String list) {
-        StringBuilder out = new StringBuilder();
-        if (list != null && !"null".equals(list)) {
-            for (String entry : list.split(":")) {
-                if (entry.isEmpty() || entry.startsWith(getPackageName() + "/")) continue;
-                if (out.length() > 0) out.append(':');
-                out.append(entry);
-            }
-        }
-        return out.toString();
+        ServiceKeeper.keep(this);
     }
 
     // ── Images and HTTP ────────────────────────────────────────────────

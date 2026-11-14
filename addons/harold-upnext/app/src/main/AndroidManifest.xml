@@ -125,5 +125,18 @@
                 <action android:name="android.speech.RecognitionService" />
             </intent-filter>
         </service>
+        <!-- The home screen's wallpaper carousel (Backdrops): read-only, for the launcher, which has no internet. -->
+        <provider
+            android:name=".BackdropProvider"
+            android:authorities="road.harold.upnext.backdrops"
+            android:exported="true" />
+        <!-- Straight after an update: switch the volume/profile-picker service and the listener back on. -->
+        <receiver
+            android:name=".ServiceKeeper$Updated"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

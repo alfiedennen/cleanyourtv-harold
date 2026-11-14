@@ -72,10 +72,27 @@ speech-to-text only, nothing goes to Harold) and passes the words to `voiceSearc
 - A show: seasons → get the missing episodes (`/api/season-search`), a season pack
   (`/api/releases/season/…`), or one episode (`/api/episode-grab`, which falls back to its release list).
 - Nothing said yet: what's downloading now (`/api/activity`).
+- **Streaming (2026-11-14):** once the results are in, the hub's `POST /api/tv/where` says which of our services
+  streams each one (Netflix, Disney+, Prime Video, Apple TV+, BBC iPlayer, Channel 4; one JustWatch query per
+  search, TMDB for the rest). A card that isn't in the library shows the service in its corner (blue), the detail
+  line says "Streaming on …" or "Not on your services", and the film/show screen opens with **Watch now** rows
+  that open the app on the title's page (iPlayer: the app itself), the same way as a Picked-for-you card.
 
 It talks to the curator through the hub's nginx (`library_url` in `strings.xml`, `http://192.168.1.12/library`)
 with the web page's defaults: quality profile 7 (Compact HEVC), `/data/Movies` and `/data/TV`. For testing,
 `adb shell am start -n road.harold.upnext/.UpNextActivity --es search "the bear"` opens it with a title.
+
+## Home screen carousel (2026-11-14)
+
+The launcher's wallpaper plays the cards in **Picked for you** and **Worth getting** as wide pictures, one every
+3 seconds with a cross-fade. `Backdrops` draws each one here (the launcher has no internet access): the TMDB
+backdrop at 1920x1080, shaded under the launcher's clock and dock, the title's logo top right under the
+buttons, and "PICKED FOR YOU · ON PLEX" / "WORTH GETTING" under it. They're kept in `files/backdrops` and
+served read-only by `BackdropProvider` (`content://road.harold.upnext.backdrops/list` and `/image/NAME`).
+They refresh when the launcher asks and they're over 20 minutes old (it hears about the new set straight
+away), and when Up Next opens if they're over 2 minutes old. The launcher side is `wallpaper_provider` in
+`launcher/.../config.xml` (`ProviderWallpapers`, `WallpaperPlayer`); with no pictures it shows the theme's own
+wallpapers.
 
 ## Install
 
@@ -122,5 +139,6 @@ hub's address only (`network_security_config.xml`).
 
 `GET /api/tv/upnext` (rows), `GET /api/tv/art` (Plex images, resized), `POST /api/tv/dismiss`,
 `POST /api/tv/get`, `POST /api/tv/refresh`, `POST /api/tv/nowplaying`, `POST /api/tv/press-ok`,
-`POST /api/tv/voice` + `GET /api/tv/voice/audio/{id}`, `POST /api/tv/volume`. They're in the Harold Road repo: `backend/routes/tv.py`,
+`POST /api/tv/voice` + `GET /api/tv/voice/audio/{id}`, `POST /api/tv/volume`, `POST /api/tv/where`
+(`backend/services/where.py`). They're in the Harold Road repo: `backend/routes/tv.py`,
 `backend/services/tv_upnext.py`, `backend/services/tv_voice.py`, `backend/services/watchlog.py`.

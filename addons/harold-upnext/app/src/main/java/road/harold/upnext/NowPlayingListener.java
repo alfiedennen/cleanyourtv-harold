@@ -57,7 +57,7 @@ public final class NowPlayingListener extends NotificationListenerService
     public void onListenerConnected() {
         hub = getString(R.string.hub_url);
         // This listener is the add-on's always-running piece, so it also keeps Harold on the mic button.
-        AssistantGuard.keep(this);
+        ServiceKeeper.keep(this);   // also the volume service, which an update switches off
         if (assistantWatch == null) assistantWatch = AssistantGuard.watch(this, main);
         sessions = getSystemService(MediaSessionManager.class);
         ComponentName me = new ComponentName(this, NowPlayingListener.class);
