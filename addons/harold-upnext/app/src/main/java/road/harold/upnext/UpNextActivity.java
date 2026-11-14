@@ -114,6 +114,7 @@ public final class UpNextActivity extends Activity {
         String still, backdrop, logo;
         String link, pkg, action;
         String ratingKey;
+        Integer rt, metacritic;   // Tomatometer for films, Metascore for TV (the hub's ratings.py)
         double progress;
         long lastViewed;
         boolean fromWatchNext;
@@ -463,7 +464,11 @@ public final class UpNextActivity extends Activity {
         it.lastViewed = o.optLong("last_viewed", 0);
         String sk = str(o, "show_key");
         it.key = (it.source.equals("plex") ? "plex:" : "") + (sk != null ? sk : norm(it.title));
+        it.rt = o.has("rt") && !o.isNull("rt") ? o.optInt("rt") : null;
+        it.metacritic = o.has("metacritic") && !o.isNull("metacritic") ? o.optInt("metacritic") : null;
         List<String> meta = new ArrayList<>();
+        String score = scoreText(it);
+        if (score != null) meta.add(score);
         if (o.optBoolean("stretch", false)) meta.add("A bit different");
         if (it.badge != null && !"pick".equals(it.source)) meta.add(it.badge);
         String service = str(o, "service");
@@ -676,6 +681,19 @@ public final class UpNextActivity extends Activity {
             cp.setMargins(dp(6), dp(6), 0, 0);
             art.addView(c, cp);
         }
+        String score = scoreText(it);
+        if (score != null) {
+            TextView sc = text(score, 11, Color.WHITE, true);
+            GradientDrawable sb = new GradientDrawable();
+            sb.setCornerRadius(dp(4));
+            sb.setColor(scoreColour(it));
+            sc.setBackground(sb);
+            sc.setPadding(dp(6), dp(2), dp(6), dp(2));
+            if (it.metacritic != null && it.rt == null && it.metacritic >= 40 && it.metacritic <= 60) sc.setTextColor(Color.BLACK);
+            FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+            sp.setMargins(0, 0, dp(6), dp(it.progress > 0.01 ? 10 : 6));
+            art.addView(sc, sp);
+        }
         if (it.progress > 0.01) {
             View track = new View(this);
             track.setBackgroundColor(Color.argb(150, 0, 0, 0));
@@ -801,6 +819,21 @@ public final class UpNextActivity extends Activity {
             }
             return true;
         }
+    }
+
+    /** "🍅 86%" (Rotten Tomatoes' Tomatometer) for a film, "Metacritic 83" for TV, or null. */
+    static String scoreText(Item it) {
+        if (it.rt != null) return "🍅 " + it.rt + "%";
+        if (it.metacritic != null) return "Metacritic " + it.metacritic;
+        return null;
+    }
+
+    /** The card tag's colour, after the sites' own: Rotten Tomatoes red when fresh (60%+), its green when rotten;
+     *  Metacritic green 61+, yellow 40–60, red below. */
+    static int scoreColour(Item it) {
+        if (it.rt != null) return it.rt >= 60 ? Color.argb(225, 200, 40, 20) : Color.argb(225, 20, 140, 60);
+        int m = it.metacritic != null ? it.metacritic : 0;
+        return m >= 61 ? Color.argb(230, 60, 160, 40) : m >= 40 ? Color.argb(235, 255, 204, 51) : Color.argb(230, 220, 30, 30);
     }
 
     private void showHero() {

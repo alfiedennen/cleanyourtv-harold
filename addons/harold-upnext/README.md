@@ -82,6 +82,13 @@ It talks to the curator through the hub's nginx (`library_url` in `strings.xml`,
 with the web page's defaults: quality profile 7 (Compact HEVC), `/data/Movies` and `/data/TV`. For testing,
 `adb shell am start -n road.harold.upnext/.UpNextActivity --es search "the bear"` opens it with a title.
 
+## Critics' scores (2026-11-14)
+
+Each card shows a score tag in its bottom-right corner, and the details line at the top repeats it: the
+Tomatometer for films ("🍅 86%", red when fresh, green when rotten, as on Rotten Tomatoes) and the Metascore for
+TV ("Metacritic 83", in Metacritic's green / yellow / red). They come from the hub (`rt` and `metacritic` on each
+item, `backend/services/ratings.py`); a title without a score shows none.
+
 ## Home screen carousel (2026-11-14)
 
 The launcher's wallpaper plays the cards in **Picked for you** and **Worth getting** as wide pictures, one every
