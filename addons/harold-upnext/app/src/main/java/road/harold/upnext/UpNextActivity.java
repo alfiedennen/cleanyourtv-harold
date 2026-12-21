@@ -369,7 +369,7 @@ public final class UpNextActivity extends Activity {
     /**
      * Brings a row's title to the top. After a reload (hiding a suggestion, New suggestions, the two-minute
      * refresh) the rows are new and not laid out yet, so their top is 0: scrolling then sent the page to the
-     * top while focus stayed on the row (Alfie, 7 Nov). Those wait for the layout and jump there directly.
+     * top while focus stayed on the row (7 Nov). Those wait for the layout and jump there directly.
      */
     private void scrollToRow(View rowView) {
         if (rowView.isLaidOut()) {

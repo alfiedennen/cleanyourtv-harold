@@ -19,3 +19,7 @@ traces/
 *.aab
 launcher/hs_err_pid*.log
 launcher/replay_pid*.log
+
+# Up Next: your own hub address and Plex profile, and the config generated from the template
+addons/harold-upnext/hub.properties
+addons/harold-upnext/app/src/main/res/xml/network_security_config.xml

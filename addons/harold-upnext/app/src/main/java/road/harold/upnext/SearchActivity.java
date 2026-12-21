@@ -45,10 +45,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Search and download from the TV (2026-11-07): the library page's search (harold.local/library, the
+ * Search and download from the TV (2026-11-07): the library page's search (the hub's /library, the
  * harold-curator app in the Harold Road repo, HomeMedia/harold-curator) rebuilt for the remote.
  *
- *   Press the remote's mic and say a title (no keyboard: Alfie wants voice only). The mic opens Harold's
+ *   Press the remote's mic and say a title (no keyboard: voice only). The mic opens Harold's
  *   listening panel as usual, but while this screen is in front HaroldSession sends the audio to the hub's
  *   speech-to-text only (/api/tv/hear) and hands the words to voiceSearch() → films and shows from
  *   Radarr/Sonarr's lookup.
@@ -1020,7 +1020,7 @@ public final class SearchActivity extends Activity {
             if (first == null) first = row;
         }
         if (!ok.isEmpty() && !rejected.isEmpty()) {
-            infoRow(list, rejected.size() + " more rejected by the quality profile", "Pick them on harold.local/library if you need one.");
+            infoRow(list, rejected.size() + " more rejected by the quality profile", "Pick them on the library page if you need one.");
         }
         if (focusFirst && first != null) first.requestFocus();
     }

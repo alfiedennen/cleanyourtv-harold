@@ -861,3 +861,5 @@ The people whose work is in this repo:
 
 MIT, see [`LICENSE`](LICENSE). The Outfit typeface is under the SIL Open Font License, see
 `launcher/FONT-LICENSE-OFL.txt`.
+
+The `valley` theme's scene art (hills, cottage, snowman, sleigh and palettes) is adapted from [Cosy Home TV](https://github.com/oliverjwroberts/cosy-home-tv) by Oliver Roberts, MIT-licensed.

@@ -2,6 +2,24 @@ plugins {
     id 'com.android.application'
 }
 
+// Your hub and Plex profile live in hub.properties (gitignored, copy hub.properties.example). They become the
+// hub_url, library_url and plex_profile resources and the cleartext-allowed host in network_security_config.xml.
+def hubProps = new Properties()
+def hubFile = file('../hub.properties')
+if (hubFile.exists()) hubFile.withInputStream { hubProps.load(it) }
+def hubHost = hubProps.getProperty('hub_host', 'hub.local')
+def plexProfile = hubProps.getProperty('plex_profile', 'Home')
+
+tasks.register('generateNetworkConfig') {
+    def template = file('network_security_config.xml.template')
+    def out = file('src/main/res/xml/network_security_config.xml')
+    inputs.file(template)
+    inputs.property('hubHost', hubHost)
+    outputs.file(out)
+    doLast { out.text = template.text.replace('@HUB_HOST@', hubHost) }
+}
+preBuild.dependsOn 'generateNetworkConfig'
+
 android {
     namespace 'road.harold.upnext'
     compileSdk 34
@@ -12,6 +30,9 @@ android {
         targetSdk 34
         versionCode 1
         versionName '1.0'
+        resValue 'string', 'hub_url', "http://${hubHost}:8000"
+        resValue 'string', 'library_url', "http://${hubHost}/library"
+        resValue 'string', 'plex_profile', plexProfile
     }
 
     buildTypes {

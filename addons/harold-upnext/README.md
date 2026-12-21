@@ -1,5 +1,11 @@
 # Up Next
 
+> **This add-on needs the Harold Road hub**, a small FastAPI server on my LAN that builds the Plex rows, runs the
+> mic button's voice pipeline and drives the speakers. It does nothing useful on its own; it is published as a
+> worked example of a launcher module. To build it for your own hub, copy `hub.properties.example` to
+> `hub.properties` (gitignored) and set `hub_host` and `plex_profile`; the build turns them into `hub_url`,
+> `library_url`, `plex_profile` and the cleartext-allowed host in `network_security_config.xml`.
+
 What to watch next on the living-room TV, across every app: one screen with a hero area for the focused title and
 a stack of rows. It reads the Harold Road hub (a small FastAPI server on the LAN) for the Plex side and for
 Harold's recommendations, and Android's own Watch Next list for the other apps. For the [Clean Your TV](../../README.md)
@@ -60,8 +66,8 @@ force-stopped. Opening Up Next switches them back on, which needs `WRITE_SECURE_
 ## Search and download (2026-11-07)
 
 **Search & download** at the top right of Up Next (Up from the first row) opens `SearchActivity`: the library
-page's search (harold.local/library, the Harold Road repo's `HomeMedia/harold-curator`) for the remote. It is
-voice only, as Alfie asked: press the remote's mic and say a title. While the search screen is in front,
+page's search (the hub's /library, the Harold Road repo's `HomeMedia/harold-curator`) for the remote. It is
+voice only: press the remote's mic and say a title. While the search screen is in front,
 `HaroldSession` records as usual but sends the audio to the hub's `POST /api/tv/hear` (Home Assistant
 speech-to-text only, nothing goes to Harold) and passes the words to `voiceSearch()`; "play", "search for",
 "find me" and a trailing "please" are dropped.
@@ -78,7 +84,7 @@ speech-to-text only, nothing goes to Harold) and passes the words to `voiceSearc
   line says "Streaming on …" or "Not on your services", and the film/show screen opens with **Watch now** rows
   that open the app on the title's page (iPlayer: the app itself), the same way as a Picked-for-you card.
 
-It talks to the curator through the hub's nginx (`library_url` in `strings.xml`, `http://192.168.1.12/library`)
+It talks to the curator through the hub's nginx (`library_url`, built from `hub_host` in `hub.properties`)
 with the web page's defaults: quality profile 7 (Compact HEVC), `/data/Movies` and `/data/TV`. For testing,
 `adb shell am start -n road.harold.upnext/.UpNextActivity --es search "the bear"` opens it with a title.
 

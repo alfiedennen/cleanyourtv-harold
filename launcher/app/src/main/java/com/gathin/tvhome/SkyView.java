@@ -41,6 +41,9 @@ public class SkyView extends View {
 
     /** Opacity of the whole backdrop, 0 to 255, from sky_intensity. */
     private int intensity;
+    /** True for the illustrated valley (sky_style "valley"), false for the plain gradient. */
+    private boolean valley;
+    private String festiveMode = "auto";
     private int lastMinute = -1;
     private Bitmap texture;
     private BitmapDrawable drawable;
@@ -54,6 +57,13 @@ public class SkyView extends View {
         intensity = Math.max(0, Math.min(100, percent));
         setAlpha(intensity / 100f);
         setVisibility(intensity == 0 ? GONE : VISIBLE);
+        if (intensity > 0) render(true);
+    }
+
+    /** Chooses the backdrop: "valley" for the illustrated scene, anything else for the gradient. */
+    public void setStyle(String style, String festive) {
+        valley = "valley".equalsIgnoreCase(style);
+        festiveMode = festive == null ? "auto" : festive;
         if (intensity > 0) render(true);
     }
 
@@ -90,6 +100,10 @@ public class SkyView extends View {
         lastMinute = minute;
 
         int[] sun = sunTimes();
+        if (valley) {
+            renderValley(minute, sun);
+            return;
+        }
         Sky.Palette sky = sun == null ? Sky.at(minute) : Sky.at(minute, sun[0], sun[1]);
         if (texture == null) texture = Bitmap.createBitmap(TEX_W, TEX_H, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(texture);
@@ -118,4 +132,45 @@ public class SkyView extends View {
         }
         invalidate();
     }
+
+    /** The valley scene on a half-size bitmap (960x540): one draw per minute, never animated. */
+    private void renderValley(int minute, @Nullable int[] sun) {
+        Valley.Phase phase = sun == null ? Valley.phaseFor(minute) : Valley.phaseFor(minute, sun[0], sun[1]);
+        boolean festive = Valley.festive(festiveMode, LocalDate.now());
+        if (texture == null || texture.getWidth() != VALLEY_W) {
+            texture = Bitmap.createBitmap(VALLEY_W, VALLEY_W * 9 / 16, Bitmap.Config.ARGB_8888);
+            drawable = null;
+        }
+        Canvas canvas = new Canvas(texture);
+        canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
+        canvas.save();
+        canvas.scale(texture.getWidth() / Valley.W, texture.getHeight() / Valley.H);
+        Valley scene = new Valley(phase, festive);
+        // The scene was drawn for a bare clock screen. Here the dock and the rows sit across the bottom third,
+        // so lift it to put the cottage in the clear space under the clock, and carry the nearest hill on down.
+        Paint ground = new Paint();
+        ground.setColor(scene.groundColour());
+        canvas.translate(0, -VALLEY_LIFT);
+        scene.draw(canvas);
+        canvas.restore();
+        canvas.save();
+        canvas.scale(texture.getWidth() / Valley.W, texture.getHeight() / Valley.H);
+        canvas.translate(0, Valley.H - VALLEY_LIFT);
+        canvas.drawRect(0, 0, Valley.W, VALLEY_LIFT, ground);
+        canvas.restore();
+        if (Valley.bright(phase)) {
+            // The day valley is pale; a veil keeps the white clock and dock text readable over it.
+            canvas.drawColor(0x4D000000);
+        }
+        if (drawable == null) {
+            drawable = new BitmapDrawable(getResources(), texture);
+            drawable.setGravity(Gravity.FILL);
+            setBackground(drawable);
+        }
+        invalidate();
+    }
+
+    private static final int VALLEY_W = 960;
+    /** How far the valley is lifted, in its 1920x1080 design units. */
+    private static final float VALLEY_LIFT = 150f;
 }

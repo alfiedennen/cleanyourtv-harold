@@ -1,0 +1,4 @@
+# Copy to hub.properties (gitignored). The Harold Road hub's address, no scheme or port:
+hub_host=hub.local
+# The Plex Home profile to pick on Plex's "Who's watching?" screen:
+plex_profile=Home
